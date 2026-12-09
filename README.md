@@ -6,9 +6,11 @@ Aplicación nativa de entrenamiento inteligente para **Android** (`mobile`) y **
 
 ## Características principales
 
-- **App Móvil Android (`mobile`):**
+- **App Móvil Android (`mobile` — v1.0.10):**
   - Navegación en 4 pestañas: **Entrenar**, **Historial y Récords (PR)**, **137 Ejercicios (GIF 3D + YouTube)** y **Perfil**.
-  - **Entrenamiento activo:** tabla de series (`SERIE | ANTERIOR | KG | REPS | ✓`), detección de récords PR en tiempo real, enlace rápido de superseries (`🔗`), **GPS de Superseries y Circuitos** con auto-scroll, calentamiento/cardio con cronómetro y barra flotante de descanso.
+  - **Entrenamiento activo:** tabla de series (`SERIE | ANTERIOR | KG / KG/MANC | REPS | ✓`), **progresión semanal inteligente en pirámide** según tus registros anteriores, detección clara de mejores marcas (`🏆 ¡Mejor marca!`), enlace rápido de superseries (`🔗`), **modo Circuito Continuo (0s entre estaciones, 90s al completar vuelta)** con interruptor rápido `🔁 Circuito / 🏋️ Series`, calentamiento en elíptica 5 min y **selector rápido de cardio final** (Bici, Elíptica, Remo Concept2 o Esquí Concept2 de 15 min).
+  - **Volumen real en mancuernas bilaterales:** en ejercicios con dos mancuernas introduces el peso de una sola mancuerna (`KG/MANC`) y el volumen total multiplica automáticamente ×2 (sin duplicar ejercicios de 1 mancuerna como Goblet o Serrucho).
+  - **Rotación manual sin giroscopio:** orientación vertical bloqueada para evitar giros accidentales en el gimnasio, con botón superior para rotar a horizontal a voluntad.
   - **Widget de escritorio redimensionable** («PulseFit • Constancia y Marcas») con racha semanal, progreso del ciclo, volumen y botón directo `▶ Entrenar`.
   - **Tábata / HIIT** con soporte en segundo plano (`WakeLock`) y sincronización con el reloj.
   - **Coach IA opcional** (local por entrevista guiada o conectado a tu propia API Key de Google Gemini).

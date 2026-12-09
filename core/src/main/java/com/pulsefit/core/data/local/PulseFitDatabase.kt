@@ -64,7 +64,7 @@ abstract class PulseFitDatabase : RoomDatabase() {
                 val ex127 = all.find { it.id == 127L }
                 if (ex127 != null && !ex127.name.contains("Elíptica")) {
                     exerciseDao().insertExercise(
-                        ex(127L, "Calentamiento (5 min Elíptica / Cardio suave)", "Calentamiento General • Cardio y Articulaciones", "5 minutos a ritmo moderado en bicicleta elíptica, cinta o remo para elevar la temperatura corporal y preparar las articulaciones antes del entrenamiento con cargas.", "MOBILITY_STRETCH", "Beginner")
+                        ex(127L, "Calentamiento (5 min Elíptica / Cardio suave)", "Calentamiento General • Cardio y Articulaciones", "5 minutos a ritmo moderado en bicicleta elíptica, cinta o remo para elevar la temperatura corporal y preparar las articulaciones antes del entrenamiento con cargas.", "ELLIPTICAL", "Beginner", WorkoutModality.CARDIO)
                     )
                 }
             }
@@ -338,7 +338,7 @@ abstract class PulseFitDatabase : RoomDatabase() {
                 // =========================================================================
                 ex(125L, "Estiramiento de dorsal desde cuadrupedia", "Espalda y Hombros • Vuelta a la calma", "En cuatro apoyos sobre esterilla, extiende los brazos hacia adelante y desciende la cadera sintiendo la tracción y descompresión del dorsal.", "MOBILITY_STRETCH", "Beginner"),
                 ex(126L, "Estiramiento de cuádriceps desde rodillas", "Piernas y Cadera • Vuelta a la calma", "En media rodilla sobre esterilla, sujeta el empeine trasero acercando el talón al glúteo con pelvis neutra.", "MOBILITY_STRETCH", "Beginner"),
-                ex(127L, "Calentamiento (5 min Elíptica / Cardio suave)", "Calentamiento General • Cardio y Articulaciones", "5 minutos a ritmo moderado en bicicleta elíptica, cinta o remo para elevar la temperatura corporal y preparar las articulaciones antes del entrenamiento con cargas.", "MOBILITY_STRETCH", "Beginner"),
+                ex(127L, "Calentamiento (5 min Elíptica / Cardio suave)", "Calentamiento General • Cardio y Articulaciones", "5 minutos a ritmo moderado en bicicleta elíptica, cinta o remo para elevar la temperatura corporal y preparar las articulaciones antes del entrenamiento con cargas.", "ELLIPTICAL", "Beginner", WorkoutModality.CARDIO),
                 ex(128L, "Aproximación progresiva (Calentamiento articular)", "Sistema Nervioso • Calentamiento", "1-2 series de 8-10 repeticiones con peso corporal o carga muy ligera (mancuerna o barra) preparando el patrón de movimiento sin fatiga.", "SQUAT", "Beginner"),
 
                 // =========================================================================

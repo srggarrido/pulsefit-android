@@ -991,7 +991,7 @@ fun MainMenuHubScreen(
                 }
             }
 
-            // Barra inferior compacta: Reinicio de ciclo y Proxmox Hub
+            // Barra inferior compacta: Reinicio de ciclo y Hub Web
             Surface(
                 color = Color.White,
                 border = BorderStroke(1.dp, Color(0xFFDDDDDD)),

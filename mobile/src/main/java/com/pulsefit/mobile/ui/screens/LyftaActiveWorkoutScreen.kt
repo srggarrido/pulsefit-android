@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.ScreenRotation
+import com.pulsefit.mobile.LocalManualOrientationController
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -311,6 +313,20 @@ fun LyftaActiveWorkoutScreen(
                             }
                         }
 
+                        // Girar pantalla manualmente (giroscopio desactivado)
+                        val orientationController = LocalManualOrientationController.current
+                        IconButton(
+                            onClick = { orientationController.toggleOrientation() },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ScreenRotation,
+                                contentDescription = if (orientationController.isLandscape) "Volver a vertical" else "Girar a horizontal",
+                                tint = if (orientationController.isLandscape) LyftaColors.Blue else LyftaColors.TextSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
                         // Audio rápido (Spotify / iVoox)
                         IconButton(
                             onClick = { showAudioDialog = true },
@@ -394,7 +410,8 @@ fun LyftaActiveWorkoutScreen(
                         runCatching { listState.animateScrollToItem(targetIdx) }
                     }
                 },
-                onOpenAnimation = { inspectedExercise = activeItem.exercise }
+                onOpenAnimation = { inspectedExercise = activeItem.exercise },
+                onToggleCircuitMode = { viewModel.toggleWorkoutCircuitMode() }
             )
         }
 
@@ -415,7 +432,7 @@ fun LyftaActiveWorkoutScreen(
             ) { exIndex, item ->
                 val isCurrentActive = exIndex == activeIdx
                 val isTrueCardioOrWarmup = item.mode == WorkoutTrainingMode.CARDIO ||
-                    item.exercise.id == 127L
+                    item.exercise.id in ActiveWorkoutViewModel.CARDIO_EXERCISE_IDS
 
                 LyftaExerciseCard(
                     exerciseIndex = exIndex,
@@ -445,6 +462,9 @@ fun LyftaActiveWorkoutScreen(
                     },
                     onCompleteCardio = { mins ->
                         viewModel.completeCardioExercise(exIndex, mins)
+                    },
+                    onSelectFinalCardioMachine = { newCardioId ->
+                        viewModel.swapFinalCardioExercise(exIndex, newCardioId)
                     }
                 )
             }
@@ -549,8 +569,10 @@ private fun LyftaActiveSupersetGuideBanner(
     activeIndex: Int,
     activeItem: DailyPlanExerciseItem,
     onJumpToIndex: (Int) -> Unit,
-    onOpenAnimation: () -> Unit
+    onOpenAnimation: () -> Unit,
+    onToggleCircuitMode: () -> Unit
 ) {
+    val hasAnyCircuit = allItems.count { it.supersetGroup.isNotBlank() } >= 2
     val groupChar = activeItem.supersetGroup.firstOrNull()?.uppercaseChar()
     val groupStations = if (groupChar != null) {
         allItems.mapIndexedNotNull { idx, it ->
@@ -620,6 +642,22 @@ private fun LyftaActiveSupersetGuideBanner(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Alternar entre Por Series (descanso entre series) y Circuito (0s entre estaciones)
+                    Surface(
+                        color = if (hasAnyCircuit) LyftaColors.AmberSoft else LyftaColors.CardElevated,
+                        border = BorderStroke(1.dp, if (hasAnyCircuit) LyftaColors.Amber else LyftaColors.BorderSubtle),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.clickable { onToggleCircuitMode() }
+                    ) {
+                        Text(
+                            text = if (hasAnyCircuit) "🔁 Circuito" else "🏋️ Series",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasAnyCircuit) LyftaColors.Amber else LyftaColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
+
                     Surface(
                         color = LyftaColors.CardElevated,
                         shape = RoundedCornerShape(6.dp),
@@ -738,7 +776,8 @@ private fun LyftaExerciseCard(
     onCycleSetType: (Int) -> Unit,
     onToggleSetDone: (Int) -> Unit,
     onAddSet: () -> Unit,
-    onCompleteCardio: (Int) -> Unit
+    onCompleteCardio: (Int) -> Unit,
+    onSelectFinalCardioMachine: (Long) -> Unit
 ) {
     val hasSuperset = item.supersetGroup.isNotBlank()
     val supersetColor = if (hasSuperset) LyftaColors.supersetColor(item.supersetGroup) else LyftaColors.Blue
@@ -858,8 +897,9 @@ private fun LyftaExerciseCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val isBilateralDb = ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
                         Text(
-                            text = item.exercise.muscleGroup,
+                            text = if (isBilateralDb) "${item.exercise.muscleGroup} • peso por mancuerna (×2 vol.)" else item.exercise.muscleGroup,
                             style = MaterialTheme.typography.labelSmall,
                             color = LyftaColors.TextMuted,
                             maxLines = 1,
@@ -911,13 +951,32 @@ private fun LyftaExerciseCard(
                 // CUERPO: CARDIO / CALENTAMIENTO vs TABLA DE SERIES LYFTA
                 // =========================================================================
                 if (isTrueCardioOrWarmup) {
+                    val isWarmup = item.exercise.id == 127L
                     LyftaCardioWarmupBody(
                         exerciseId = item.exercise.id,
-                        targetMinutes = item.cardioMinutes.takeIf { it > 0 } ?: 5,
+                        targetMinutes = item.cardioMinutes.takeIf { it > 0 } ?: (if (isWarmup) 5 else 15),
                         isCompleted = isAllDone,
+                        isFinalCardio = !isWarmup,
+                        onSelectCardioMachine = onSelectFinalCardioMachine,
                         onComplete = onCompleteCardio
                     )
                 } else {
+                    if (item.progressionHint.isNotBlank()) {
+                        Surface(
+                            color = if (item.progressionHint.startsWith("📈")) LyftaColors.GreenSoft else LyftaColors.BlueSoft,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = item.progressionHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (item.progressionHint.startsWith("📈")) LyftaColors.Green else LyftaColors.Blue,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
                     // Cabecera de columnas estilo Lyfta
                     Row(
                         modifier = Modifier
@@ -941,11 +1000,12 @@ private fun LyftaExerciseCard(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
                         )
+                        val isBilateralDumbbellHeader = ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
                         Text(
-                            text = "KG",
+                            text = if (isBilateralDumbbellHeader) "KG/MANC" else "KG",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = LyftaColors.TextMuted,
+                            color = if (isBilateralDumbbellHeader) LyftaColors.Blue else LyftaColors.TextMuted,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.width(72.dp)
                         )
@@ -1209,7 +1269,7 @@ private fun LyftaSetRow(
 
         if (setUi.isPersonalRecord) {
             Text(
-                text = "🏆 ¡Nuevo Récord Personal! (1RM est. ${setUi.estimated1Rm} kg)",
+                text = "🏆 ¡Mejor marca! ${setUi.weightInput} kg × ${setUi.repsInput} (máx. est. 1 rep: ${setUi.estimated1Rm} kg)",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = LyftaColors.Gold,
@@ -1220,17 +1280,19 @@ private fun LyftaSetRow(
 }
 
 /**
- * Bloque compacto para Calentamiento y Cardio (Elíptica, Remo Concept2, Cinta 12-3-30, SkiErg).
+ * Bloque compacto para Calentamiento y Cardio (con selector rápido Bici / Elíptica / Remo C2 / Esquí en cardio final).
  */
 @Composable
 private fun LyftaCardioWarmupBody(
     exerciseId: Long,
     targetMinutes: Int,
     isCompleted: Boolean,
+    isFinalCardio: Boolean,
+    onSelectCardioMachine: (Long) -> Unit,
     onComplete: (Int) -> Unit
 ) {
-    var secondsLeft by rememberSaveable(exerciseId, targetMinutes) { mutableIntStateOf(targetMinutes * 60) }
-    var running by rememberSaveable(exerciseId) { mutableStateOf(false) }
+    var secondsLeft by rememberSaveable(targetMinutes, isFinalCardio) { mutableIntStateOf(targetMinutes * 60) }
+    var running by rememberSaveable(isFinalCardio) { mutableStateOf(false) }
 
     LaunchedEffect(running) {
         if (running) {
@@ -1244,8 +1306,41 @@ private fun LyftaCardioWarmupBody(
 
     val mins = secondsLeft / 60
     val secs = secondsLeft % 60
+    val cardioChoices = listOf(
+        120L to "🚴 Bici",
+        117L to "🏃 Elíptica",
+        122L to "🚣 Remo C2",
+        137L to "⛷️ Esquí"
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (isFinalCardio) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                cardioChoices.forEach { (id, label) ->
+                    val selected = exerciseId == id
+                    Surface(
+                        color = if (selected) LyftaColors.Blue else LyftaColors.CardElevated,
+                        border = BorderStroke(1.dp, if (selected) LyftaColors.Blue else LyftaColors.BorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.clickable { onSelectCardioMachine(id) }
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.White else LyftaColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1257,16 +1352,34 @@ private fun LyftaCardioWarmupBody(
         ) {
             Column {
                 Text(
-                    text = "Objetivo: $targetMinutes min",
+                    text = "Tiempo objetivo: $targetMinutes min",
                     style = MaterialTheme.typography.labelSmall,
                     color = LyftaColors.TextSecondary
                 )
-                Text(
-                    text = String.format(Locale.getDefault(), "%02d:%02d", mins, secs),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Black,
-                    color = if (running) LyftaColors.Green else LyftaColors.TextPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = String.format(Locale.getDefault(), "%02d:%02d", mins, secs),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Black,
+                        color = if (running) LyftaColors.Green else LyftaColors.TextPrimary
+                    )
+                    Surface(
+                        color = LyftaColors.InputDark,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.clickable { secondsLeft += 60 }
+                    ) {
+                        Text(
+                            text = "+1m",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = LyftaColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

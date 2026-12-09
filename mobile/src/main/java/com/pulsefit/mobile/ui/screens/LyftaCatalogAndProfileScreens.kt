@@ -247,7 +247,7 @@ fun LyftaExerciseLibraryScreen(
 }
 
 /**
- * Pestaña 4: Perfil, Reloj Wear OS, Spotify/iVoox, Coach IA, Salud BIA y Proxmox Hub.
+ * Pestaña 4: Perfil, Reloj Wear OS, Spotify/iVoox, Coach IA, Salud BIA y Hub Web.
  * Mantiene el resto de la app libre de ruido agrupando aquí todos los ajustes e integraciones.
  */
 @Composable
@@ -261,7 +261,7 @@ fun LyftaProfileAndToolsScreen(
     var hubUrlInput by rememberSaveable { mutableStateOf(viewModel.getWebHubUrl()) }
 
     if (showHubDialog) {
-        LyftaProxmoxHubDialog(
+        LyftaWebHubDialog(
             initialUrl = hubUrlInput,
             onUrlChange = { hubUrlInput = it },
             onSync = {
@@ -459,7 +459,7 @@ fun LyftaProfileAndToolsScreen(
             }
         }
 
-        // 3. Herramientas Avanzadas (Coach IA + Salud BIA + Proxmox Hub)
+        // 3. Herramientas Avanzadas (Coach IA + Salud BIA + Hub Web)
         Text(
             text = "HERRAMIENTAS Y SERVIDOR",
             style = MaterialTheme.typography.labelSmall,

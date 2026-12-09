@@ -205,11 +205,17 @@ class WebHubSyncManager(private val context: Context) {
                     val rawExId = exObj.optLong("exerciseId", 0L)
                     val rawExName = exObj.optString("exerciseName", "")
                     val resolvedExercise = resolveCatalogExercise(rawExId, rawExName, catalogExercises)
-                    val isCardio = resolvedExercise.defaultModality == WorkoutModality.CARDIO.name ||
+                    val cardioCatalogIds = setOf(117L, 118L, 119L, 120L, 121L, 122L, 123L, 124L, 137L)
+                    val isCardio = resolvedExercise.id in cardioCatalogIds ||
+                            resolvedExercise.defaultModality == WorkoutModality.CARDIO.name ||
                             rawExName.contains("Cardio", ignoreCase = true) ||
                             rawExName.contains("Bici", ignoreCase = true) ||
                             rawExName.contains("Elíptica", ignoreCase = true) ||
+                            rawExName.contains("Eliptica", ignoreCase = true) ||
                             rawExName.contains("Concept2", ignoreCase = true) ||
+                            rawExName.contains("SkiErg", ignoreCase = true) ||
+                            rawExName.contains("Esquí", ignoreCase = true) ||
+                            rawExName.contains("Esqui", ignoreCase = true) ||
                             (rawExName.contains("Remo", ignoreCase = true) && (rawExName.contains("Indoor", ignoreCase = true) || rawExName.contains("Concept", ignoreCase = true)))
 
                     rawParsed.add(Triple(resolvedExercise, exObj, isCardio))
@@ -261,16 +267,13 @@ class WebHubSyncManager(private val context: Context) {
                 }
 
                 // Organizar los ejercicios de fuerza en MODO CIRCUITO COMPLETO (C1 -> C2 -> C3 -> C4...)
-                // donde se realiza 1 serie de cada ejercicio de forma continua sin descanso,
-                // y al finalizar la vuelta del último ejercicio de fuerza se activa el descanso completo de la ronda
-                // antes de regresar automáticamente a C1 para la siguiente vuelta (4 rondas en total).
+                // 0s entre estaciones dentro de la vuelta, y 90s SOLO al terminar el último ejercicio del circuito
                 val isSingleExercise = strengthList.size == 1
                 strengthList.forEachIndexed { sIdx, (resolvedExercise, exObj, _) ->
                     val rawSets = exObj.optInt("sets", 4).coerceAtLeast(1)
                     val rawRepsStr = exObj.optString("reps", "8-10").trim()
                     val reps = parseRepsToInt(rawRepsStr)
-                    val defaultRest = exObj.optInt("restSec", 90).coerceAtLeast(30)
-
+                    val defaultRest = exObj.optInt("restSec", 90).takeIf { it in 45..180 } ?: 90
                     val isLastInCircuit = sIdx == strengthList.lastIndex
                     val circuitTag = if (isSingleExercise) "" else "C${sIdx + 1}"
                     val restSec = if (isLastInCircuit) defaultRest else 0
@@ -296,7 +299,7 @@ class WebHubSyncManager(private val context: Context) {
                 // C. Bloque de Cardio Continuo (15-20 min continuos en zona quema grasa)
                 cardioList.forEach { (resolvedExercise, exObj, _) ->
                     val rawRepsStr = exObj.optString("reps", "15 min").trim()
-                    val mins = rawRepsStr.toIntOrNull()?.takeIf { it in 5..90 } ?: 15
+                    val mins = Regex("(\\d+)").find(rawRepsStr)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 5..90 } ?: 15
                     routineExercisesToInsert.add(
                         RoutineExerciseEntity(
                             planId = planId,

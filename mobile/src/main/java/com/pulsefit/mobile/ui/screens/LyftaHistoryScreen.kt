@@ -112,7 +112,9 @@ fun LyftaHistoryScreen(
     }
 
     val totalVolumeAllTime = remember(state.allSetLogsHistory) {
-        state.allSetLogsHistory.sumOf { (it.weightKg * it.repsCompleted).toDouble() }.toLong()
+        state.allSetLogsHistory.sumOf {
+            (it.weightKg * it.repsCompleted * ActiveWorkoutViewModel.volumeMultiplierForExercise(it.exerciseId)).toDouble()
+        }.toLong()
     }
     val totalMinutesAllTime = remember(state.recentWorkoutLogs) {
         state.recentWorkoutLogs.sumOf { (it.totalDuration / 60).coerceAtLeast(1) }
@@ -326,7 +328,9 @@ fun LyftaHistoryScreen(
                             ?.substringAfter(" • ") ?: "Sesión Registrada"
                         val mins = (log.totalDuration / 60).coerceAtLeast(1)
                         val setsForLog = state.allSetLogsHistory.filter { it.workoutLogId == log.id }
-                        val logVol = setsForLog.sumOf { (it.weightKg * it.repsCompleted).toDouble() }.toInt()
+                        val logVol = setsForLog.sumOf {
+                            (it.weightKg * it.repsCompleted * ActiveWorkoutViewModel.volumeMultiplierForExercise(it.exerciseId)).toDouble()
+                        }.toInt()
 
                         Surface(
                             color = LyftaColors.CardDark,

@@ -436,6 +436,15 @@ fun ExerciseAnatomicalThumbnail(
     }
     val assetUri = "file:///android_asset/exercises/ex_${exerciseId}.gif"
     val drawableFallback = getExercise3dDrawableRes(exerciseId, exerciseName)
+    val thumbRequest = remember(exerciseId, drawableFallback) {
+        ImageRequest.Builder(context)
+            .data(assetUri)
+            .placeholder(drawableFallback)
+            .error(drawableFallback)
+            .fallback(drawableFallback)
+            .crossfade(false)
+            .build()
+    }
 
     Box(
         modifier = modifier
@@ -443,12 +452,7 @@ fun ExerciseAnatomicalThumbnail(
             .padding(2.dp)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(assetUri)
-                .placeholder(drawableFallback)
-                .error(drawableFallback)
-                .fallback(drawableFallback)
-                .build(),
+            model = thumbRequest,
             imageLoader = imageLoader,
             contentDescription = exerciseName,
             contentScale = ContentScale.Fit,

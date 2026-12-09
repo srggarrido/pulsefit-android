@@ -115,7 +115,9 @@ object PulseFitWidgetUpdater {
 
                 val weeklyVol = setLogs
                     .filter { it.workoutLogId in thisWeekLogIds }
-                    .sumOf { (it.weightKg * it.repsCompleted).toDouble() }
+                    .sumOf {
+                        (it.weightKg * it.repsCompleted * com.pulsefit.mobile.ui.viewmodel.ActiveWorkoutViewModel.volumeMultiplierForExercise(it.exerciseId)).toDouble()
+                    }
                     .toFloat()
 
                 val bestPrSet = setLogs.filter { it.weightKg > 0f }.maxByOrNull { it.weightKg }

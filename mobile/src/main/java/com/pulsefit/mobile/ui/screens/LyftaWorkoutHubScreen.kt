@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Timer
+import com.pulsefit.mobile.LocalManualOrientationController
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,10 +75,10 @@ import java.util.Locale
 /**
  * Pantalla Principal "Entrenar" inspirada en Lyfta:
  * Limpia, directa al grano, sin scroll innecesario ni cajas redundantes.
- * - Cabecera compacta con pulso del reloj (Wear OS), acceso rápido a Spotify/iVoox y Proxmox Hub.
+ * - Cabecera compacta con pulso del reloj (Wear OS), acceso rápido a Spotify/iVoox y Hub Web.
  * - Banner de reanudación si hay una sesión en curso.
  * - Progreso del mesociclo (18 sesiones con ticks verdes expandibles).
- * - Selector rápido de programa (Full Body, Superseries, Circuito, TRX o Hub Web Proxmox).
+ * - Selector rápido de programa (Full Body, Superseries, Circuito, TRX o Hub Web).
  * - Tarjetas limpias por día listas para arrancar con 1 toque ("Iniciar Entrenamiento").
  */
 @Composable
@@ -138,7 +140,7 @@ fun LyftaWorkoutHubScreen(
     }
 
     if (showHubSettingsDialog) {
-        LyftaProxmoxHubDialog(
+        LyftaWebHubDialog(
             initialUrl = hubUrlInput,
             onUrlChange = { hubUrlInput = it },
             onSync = {
@@ -224,6 +226,26 @@ fun LyftaWorkoutHubScreen(
                     }
                 }
 
+                // Girar pantalla manualmente (giroscopio desactivado)
+                val orientationController = LocalManualOrientationController.current
+                Surface(
+                    color = if (orientationController.isLandscape) LyftaColors.BlueSoft else LyftaColors.CardElevated,
+                    border = BorderStroke(1.dp, if (orientationController.isLandscape) LyftaColors.Blue else LyftaColors.BorderSubtle),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clickable { orientationController.toggleOrientation() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.ScreenRotation,
+                            contentDescription = if (orientationController.isLandscape) "Volver a vertical" else "Girar a horizontal",
+                            tint = if (orientationController.isLandscape) LyftaColors.Blue else LyftaColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 // Acceso rápido Spotify / iVoox
                 Surface(
                     color = LyftaColors.CardElevated,
@@ -243,7 +265,7 @@ fun LyftaWorkoutHubScreen(
                     }
                 }
 
-                // Sincronizar Proxmox Hub Web
+                // Sincronizar Hub Web
                 Surface(
                     color = LyftaColors.CardElevated,
                     border = BorderStroke(1.dp, LyftaColors.BorderSubtle),
@@ -258,7 +280,7 @@ fun LyftaWorkoutHubScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Sincronizar Proxmox Hub",
+                            contentDescription = "Sincronizar Hub Web",
                             tint = LyftaColors.Blue,
                             modifier = Modifier.size(18.dp)
                         )
@@ -517,7 +539,7 @@ fun LyftaWorkoutHubScreen(
                 }
             }
 
-            // Selector horizontal de Programas (Full Body, Superseries A1+A2, Circuito, TRX, Proxmox Hub...)
+            // Selector horizontal de Programas (Full Body, Superseries A1+A2, Circuito, TRX, Hub Web...)
             if (programGroups.size > 1) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -899,7 +921,7 @@ fun LyftaAudioControlDialog(
  * Diálogo de Configuración y Sincronización con Hub Web Personal (Opcional).
  */
 @Composable
-fun LyftaProxmoxHubDialog(
+fun LyftaWebHubDialog(
     initialUrl: String,
     onUrlChange: (String) -> Unit,
     onSync: () -> Unit,
