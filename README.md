@@ -6,8 +6,10 @@ Aplicación nativa de entrenamiento inteligente para **Android** (`mobile`) y **
 
 ## Características principales
 
-- **App Móvil Android (`mobile` — v1.0.10):**
+- **App Móvil Android (`mobile` — v1.1.0):**
   - Navegación en 4 pestañas: **Entrenar**, **Historial y Récords (PR)**, **137 Ejercicios (GIF 3D + YouTube)** y **Perfil**.
+  - **Historial inteligente + Gráficas (`v1.1.0`):** selector superior **«Este ciclo / Este mes / Total»**, tiempo formateado en **`Xh Ym`**, última sesión desplegada y anteriores compactas en 1 línea (desplegables al tocar, agrupadas por Mes/Semana), más pestaña **`📊 Gráficas`** con evolución de **Volumen por sesión** y **Peso máximo (kg) por ejercicio**.
+  - **Guardado automático en Google Drive (`v1.1.0`):** vincula una sola vez un archivo en tu Google Drive desde **Perfil** (`PulseFit_AutoBackup.sqlite`) y PulseFit respaldará tu base de datos automáticamente tras cada entrenamiento y en segundo plano vía WorkManager.
   - **Entrenamiento activo:** tabla de series (`SERIE | ANTERIOR | KG / KG/MANC | REPS | ✓`), **progresión semanal inteligente en pirámide** según tus registros anteriores, detección clara de mejores marcas (`🏆 ¡Mejor marca!`), enlace rápido de superseries (`🔗`), **modo Circuito Continuo (0s entre estaciones, 90s al completar vuelta)** con interruptor rápido `🔁 Circuito / 🏋️ Series`, calentamiento en elíptica 5 min y **selector rápido de cardio final** (Bici, Elíptica, Remo Concept2 o Esquí Concept2 de 15 min).
   - **Volumen real en mancuernas bilaterales:** en ejercicios con dos mancuernas introduces el peso de una sola mancuerna (`KG/MANC`) y el volumen total multiplica automáticamente ×2 (sin duplicar ejercicios de 1 mancuerna como Goblet o Serrucho).
   - **Rotación manual sin giroscopio:** orientación vertical bloqueada para evitar giros accidentales en el gimnasio, con botón superior para rotar a horizontal a voluntad.

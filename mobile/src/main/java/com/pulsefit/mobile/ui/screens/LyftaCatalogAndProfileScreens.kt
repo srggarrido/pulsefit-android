@@ -1,5 +1,11 @@
 package com.pulsefit.mobile.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.PlayCircleOutline
@@ -53,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -459,7 +468,138 @@ fun LyftaProfileAndToolsScreen(
             }
         }
 
-        // 3. Herramientas Avanzadas (Coach IA + Salud BIA + Hub Web)
+        // 3. Copia Automática en Google Drive (SAF persistente + auto-guardado tras cada sesión)
+        val profileContext = LocalContext.current
+        val driveCreateContract = remember {
+            object : ActivityResultContracts.CreateDocument("application/x-sqlite3") {
+                override fun createIntent(context: Context, input: String): Intent {
+                    return super.createIntent(context, input).apply {
+                        addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        )
+                    }
+                }
+            }
+        }
+        val driveLinkLauncher = rememberLauncherForActivityResult(contract = driveCreateContract) { uri: Uri? ->
+            if (uri != null) {
+                viewModel.linkAutoDriveBackupUri(uri) { _, msg ->
+                    Toast.makeText(profileContext, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        Surface(
+            color = LyftaColors.CardDark,
+            border = BorderStroke(
+                1.dp,
+                if (state.driveAutoBackupLinked) LyftaColors.Green.copy(alpha = 0.55f) else LyftaColors.BorderSubtle
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (state.driveAutoBackupLinked) Icons.Default.CloudDone else Icons.Default.CloudUpload,
+                            contentDescription = null,
+                            tint = if (state.driveAutoBackupLinked) LyftaColors.Green else LyftaColors.Blue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Copia Automática en Google Drive",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = LyftaColors.TextPrimary
+                            )
+                            Text(
+                                text = if (state.driveAutoBackupLinked) {
+                                    "${state.driveAutoBackupFileName} • Última: ${state.driveAutoBackupLastFormatted}"
+                                } else {
+                                    "Vincula 1 archivo en tu Drive y se guardará solo al acabar cada entreno"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.driveAutoBackupLinked) LyftaColors.Green else LyftaColors.TextMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (state.driveAutoBackupLinked) {
+                        Surface(
+                            color = LyftaColors.GreenSoft,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "AUTO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = LyftaColors.Green,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (state.driveAutoBackupLinked) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                viewModel.triggerManualDriveBackup()
+                                Toast.makeText(profileContext, "☁️ Guardando copia en Google Drive...", Toast.LENGTH_SHORT).show()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Green),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.weight(1.2f)
+                        ) {
+                            Text("☁️ Guardar ahora", color = Color(0xFF042115), fontWeight = FontWeight.Black, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { driveLinkLauncher.launch("PulseFit_AutoBackup.sqlite") },
+                            border = BorderStroke(1.dp, LyftaColors.BorderBright),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cambiar archivo", color = LyftaColors.TextPrimary, fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = { driveLinkLauncher.launch("PulseFit_AutoBackup.sqlite") },
+                        colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Blue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "☁️ Activar guardado automático en Google Drive",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Herramientas Avanzadas (Coach IA + Salud BIA + Hub Web)
         Text(
             text = "HERRAMIENTAS Y SERVIDOR",
             style = MaterialTheme.typography.labelSmall,
@@ -490,7 +630,7 @@ fun LyftaProfileAndToolsScreen(
 
         LyftaProfileActionRow(
             title = "Hub Web Personal (Opcional)",
-            subtitle = viewModel.getWebHubUrl(),
+            subtitle = viewModel.getWebHubUrl().ifBlank { "No configurado • Todo en local" },
             icon = Icons.Default.Refresh,
             iconTint = LyftaColors.Blue,
             iconBg = LyftaColors.BlueSoft,

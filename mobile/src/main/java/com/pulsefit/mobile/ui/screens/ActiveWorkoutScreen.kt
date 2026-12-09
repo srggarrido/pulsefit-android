@@ -478,7 +478,7 @@ fun MainMenuHubScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Introduce la URL de tu servidor Hub Web opcional para sincronizar tus rutinas:",
+                        text = "Introduce la URL de tu servidor Hub Web personal (opcional) para sincronizar rutinas externas:",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF555555)
                     )
@@ -1018,7 +1018,7 @@ fun MainMenuHubScreen(
                         showHubSettingsDialog = true
                     }) {
                         Text(
-                            text = "🌐 Hub Web Personal",
+                            text = "🌐 Hub Web (Opcional)",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.Black
@@ -5709,7 +5709,7 @@ private fun BlackWhiteSetRow(
             )
         }
 
-        // Permite escribir decimales con punto o coma (ej. 32,5 o 70,5)
+        // Permite escribir decimales con punto o coma (ej. 32,5 o 72,3)
         BasicTextField(
             value = setUi.weightInput,
             onValueChange = { raw ->
@@ -5772,7 +5772,7 @@ private fun BlackWhiteSetRow(
 }
 
 // ============================================================================================
-// PESTAÑA 2: SALUD / MEDIDAS CORPORALES (Con entrada libre de decimales XX,XX)
+// PESTAÑA 2: SALUD / MEDIDAS CORPORALES (Con entrada libre de decimales XX,XX como 72,30)
 // ============================================================================================
 
 private enum class SaludSubScreen {
@@ -6312,10 +6312,20 @@ private fun SaludMainHubScreen(
             // Tarjeta de Copia de Seguridad y Google Drive
             val context = LocalContext.current
             val exportLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.CreateDocument("application/x-sqlite3")
+                contract = object : ActivityResultContracts.CreateDocument("application/x-sqlite3") {
+                    override fun createIntent(context: android.content.Context, input: String): android.content.Intent {
+                        return super.createIntent(context, input).apply {
+                            addFlags(
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                    android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                            )
+                        }
+                    }
+                }
             ) { uri: Uri? ->
                 if (uri != null) {
-                    onExportBackupToUri(uri) { success, msg ->
+                    onExportBackupToUri(uri) { _, msg ->
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                 }
@@ -7027,7 +7037,7 @@ private fun SaludSeguimientoScreen(
 
 /**
  * SUB-PANTALLA 2D: "Nuevo análisis"
- * Permite escribir cualquier valor exacto con decimales en formato XX,XX (ej. 70,5 o 70,25)
+ * Permite escribir cualquier valor exacto con decimales en formato XX,XX (ej. 72,3 o 72,35)
  * o ajustarlo en décimas (-0,1 / +0,1).
  */
 @Composable
@@ -7221,7 +7231,7 @@ private fun SaludNuevoAnalisisScreen(
                 }
             )
 
-            // 4. Peso Corporal con cualquier decimal exacto XX,XX (ej. 70,50 Kg)
+            // 4. Peso Corporal con cualquier decimal exacto XX,XX (ej. 72,30 Kg)
             ExactDecimalMeasurementCard(
                 label = "4. Peso Corporal (Kg)",
                 unit = "Kg",

@@ -14,8 +14,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.pulsefit.core.data.local.PulseFitDatabase
-import java.io.File
+import com.pulsefit.mobile.sync.DriveAutoBackupManager
 import java.util.concurrent.TimeUnit
 
 /**
@@ -71,28 +70,17 @@ class GoogleDriveBackupWorker(
 
     override suspend fun doWork(): Result {
         return runCatching {
-            val db = PulseFitDatabase.getInstance(applicationContext)
-            // 1. Volcar el archivo WAL al fichero principal SQLite antes de copiar
-            db.flushWalForBackup()
-
-            val dbFile: File = applicationContext.getDatabasePath(PulseFitDatabase.DATABASE_NAME)
-            if (!dbFile.exists()) {
-                return Result.failure(workDataOf("error" to "Database file not found"))
-            }
-
-            // 2. Preparar instantánea empaquetada lista para subida a appDataFolder de Google Drive API v3
-            val stagingBackupDir = File(applicationContext.filesDir, "drive_backups").apply { mkdirs() }
-            val snapshotFile = File(stagingBackupDir, "pulsefit_drive_backup_${System.currentTimeMillis()}.sqlite")
-            dbFile.copyTo(snapshotFile, overwrite = true)
-
-            // Punto de integración con Google Drive REST API v3 (Drive.Files.Create en appDataFolder)
-            Result.success(
-                workDataOf(
-                    "backup_path" to snapshotFile.absolutePath,
-                    "backup_size_bytes" to snapshotFile.length(),
-                    "timestamp" to System.currentTimeMillis()
+            val (ok, msg) = DriveAutoBackupManager.performBackupNow(applicationContext)
+            if (ok) {
+                Result.success(
+                    workDataOf(
+                        "status" to msg,
+                        "timestamp" to System.currentTimeMillis()
+                    )
                 )
-            )
+            } else {
+                if (runAttemptCount < 3) Result.retry() else Result.failure(workDataOf("error" to msg))
+            }
         }.getOrElse {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
@@ -128,10 +116,9 @@ object PulseFitWorkScheduler {
             metricsReminderRequest
         )
 
-        // b) Respaldo periódico en Google Drive con Constraints estrictos: Wi-Fi (UNMETERED) + Cargando
+        // b) Respaldo periódico automático en Google Drive (solo requiere conexión a internet)
         val driveBackupConstraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.UNMETERED) // Wi-Fi únicamente
-            .setRequiresCharging(true)                     // Cargando batería únicamente
+            .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
         val drivePeriodicBackupRequest = PeriodicWorkRequestBuilder<GoogleDriveBackupWorker>(
@@ -143,19 +130,18 @@ object PulseFitWorkScheduler {
 
         workManager.enqueueUniquePeriodicWork(
             GoogleDriveBackupWorker.UNIQUE_PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             drivePeriodicBackupRequest
         )
     }
 
     /**
-     * Encola un respaldo diferido inmediato que esperará automáticamente a que el móvil
-     * se conecte al Wi-Fi y al cargador.
+     * Encola un respaldo inmediato en Google Drive (se ejecuta al instante si hay red,
+     * o automáticamente en cuanto vuelva la cobertura si estabas sin señal en el gimnasio).
      */
     fun enqueueDeferredDriveBackup(context: Context) {
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.UNMETERED)
-            .setRequiresCharging(true)
+            .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
         val request = OneTimeWorkRequestBuilder<GoogleDriveBackupWorker>()

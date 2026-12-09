@@ -32,6 +32,7 @@ import com.pulsefit.mobile.ai.SuggestedPlanFromChat
 import com.pulsefit.mobile.service.ExternalAudioApp
 import com.pulsefit.mobile.service.MediaIntegrationManager
 import com.pulsefit.mobile.service.WorkoutSoundPlayer
+import com.pulsefit.mobile.sync.DriveAutoBackupManager
 import com.pulsefit.mobile.ui.screens.EquipmentFilterHelper
 import com.pulsefit.mobile.ui.screens.OneRepMaxCalculator
 import com.pulsefit.mobile.ui.screens.SetTypeTag
@@ -256,7 +257,7 @@ data class ActiveWorkoutUiState(
         )
     ),
     val isAiLoading: Boolean = false,
-    // Perfil Fisiológico (Altura, Fecha de Nacimiento, Sexo - valores neutros iniciales)
+    // Perfil Fisiológico (Altura, Fecha de Nacimiento, Sexo)
     val userHeightCm: Float = 170.0f,
     val birthDateFormatted: String = "01/01/1995",
     val userSex: String = "Hombre", // "Hombre" o "Mujer"
@@ -276,7 +277,10 @@ data class ActiveWorkoutUiState(
     val latestBodyWaterKg: Float = 0.0f,
     val latestBasalMetabolismKcal: Int = 0,
     val latestBiaBmi: Float = 0.0f,
-    val backupStatusMessage: String? = null
+    val backupStatusMessage: String? = null,
+    val driveAutoBackupLinked: Boolean = false,
+    val driveAutoBackupFileName: String = "PulseFit_AutoBackup.sqlite",
+    val driveAutoBackupLastFormatted: String = "Pendiente"
 ) {
     companion object {
         fun computeAge(birthDate: String): Int {
@@ -284,8 +288,8 @@ data class ActiveWorkoutUiState(
                 val clean = birthDate.trim().replace('-', '/')
                 val parts = clean.split("/")
                 if (parts.size == 3) {
-                    val d = parts[0].toIntOrNull() ?: 15
-                    val m = parts[1].toIntOrNull() ?: 5
+                    val d = parts[0].toIntOrNull() ?: 1
+                    val m = parts[1].toIntOrNull() ?: 1
                     val y = parts[2].toIntOrNull() ?: 1995
                     val now = java.util.Calendar.getInstance()
                     var age = now.get(java.util.Calendar.YEAR) - y
@@ -966,6 +970,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             val allSetLogs = database.workoutLogDao().getAllSetLogs()
             // Cargar logs existentes del usuario (sin inyectar datos ficticios)
             val recentLogs = database.workoutLogDao().getLogsSince(0L)
+            val driveBackupState = DriveAutoBackupManager.getState(getApplication())
 
             val routineDetails = database.workoutPlanDao().getRoutineExercisesForPlan(activePlan.id)
             val uiItems = mapRoutineDetailsToUiItems(routineDetails, allSetLogs)
@@ -1026,7 +1031,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     inputBodyWeightKg = savedWeight,
                     inputWaistCm = savedWaist,
                     inputChestCm = savedChest,
-                    inputHipCm = savedHip
+                    inputHipCm = savedHip,
+                    driveAutoBackupLinked = driveBackupState.isLinked,
+                    driveAutoBackupFileName = driveBackupState.fileName,
+                    driveAutoBackupLastFormatted = driveBackupState.formattedLastBackup(),
+                    backupStatusMessage = driveBackupState.lastStatusMessage.takeIf { it.isNotBlank() }
                 )
             }
             syncCurrentStateToWatchAsync()
@@ -2333,7 +2342,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         timerJob?.cancel()
         releaseWakeLock()
         val snapshot = _uiState.value
-        val elapsedSec = ((System.currentTimeMillis() - workoutStartTimeMs) / 1000L).coerceAtLeast(60L)
+        val wallElapsed = if (workoutStartTimeMs > 0L) (System.currentTimeMillis() - workoutStartTimeMs) / 1000L else 0L
+        val elapsedSec = maxOf(snapshot.sessionElapsedSeconds, wallElapsed).coerceAtLeast(60L)
         val totalCompletedSets = snapshot.dailyPlanItems.sumOf { it.completedSetsCount }.coerceAtLeast(snapshot.completedSetsCount)
 
         soundPlayer.playCue(AlertCueType.WORKOUT_FINISHED)
@@ -2493,7 +2503,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 val nextPlan = database.workoutPlanDao().getActivePlan()
                 if (nextPlan != null) {
                     val details = database.workoutPlanDao().getRoutineExercisesForPlan(nextPlan.id)
-                    val nextUiItems = mapRoutineDetailsToUiItems(details)
+                    val nextUiItems = mapRoutineDetailsToUiItems(details, updatedSetLogs)
                     val firstItem = nextUiItems.firstOrNull()
                     _uiState.update {
                         it.copy(
@@ -2509,6 +2519,21 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             }
             syncCurrentStateToWatchAsync()
             wearableSyncManager.closeWatchApp()
+
+            // Guardado automático en Google Drive tras finalizar cada sesión
+            val (backupOk, backupMsg) = DriveAutoBackupManager.performBackupNow(getApplication())
+            if (!backupOk) {
+                PulseFitWorkScheduler.enqueueDeferredDriveBackup(getApplication())
+            }
+            val refreshedDrive = DriveAutoBackupManager.getState(getApplication())
+            _uiState.update {
+                it.copy(
+                    driveAutoBackupLinked = refreshedDrive.isLinked,
+                    driveAutoBackupFileName = refreshedDrive.fileName,
+                    driveAutoBackupLastFormatted = refreshedDrive.formattedLastBackup(),
+                    backupStatusMessage = backupMsg
+                )
+            }
         }
     }
 
@@ -4856,12 +4881,40 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
+     * Vincula un archivo en Google Drive (SAF persistente) para copias automáticas tras cada sesión
+     * y ejecuta inmediatamente la primera copia.
+     */
+    fun linkAutoDriveBackupUri(uri: Uri, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val fileName = DriveAutoBackupManager.linkDriveUri(getApplication(), uri)
+            val (ok, msg) = DriveAutoBackupManager.performBackupNow(getApplication())
+            val refreshed = DriveAutoBackupManager.getState(getApplication())
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        driveAutoBackupLinked = refreshed.isLinked,
+                        driveAutoBackupFileName = refreshed.fileName,
+                        driveAutoBackupLastFormatted = refreshed.formattedLastBackup(),
+                        backupStatusMessage = if (ok) "✅ Auto-Drive activo ($fileName) • Guardado ahora" else msg,
+                        lastActionFeedback = if (ok) "☁️ Google Drive automático activado" else msg
+                    )
+                }
+                onResult(ok, if (ok) "☁️ Google Drive automático activado ($fileName)" else msg)
+            }
+        }
+    }
+
+    /**
      * Exporta la base de datos completa de SQLite a un Uri seleccionado por el usuario
-     * (por ejemplo, directamente a Google Drive mediante Storage Access Framework o carpeta local).
+     * (por ejemplo, directamente a Google Drive mediante Storage Access Framework o carpeta local)
+     * y lo vincula automáticamente para futuras copias si no había uno configurado.
      */
     fun exportDatabaseToUri(uri: Uri, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                if (DriveAutoBackupManager.getLinkedUri(getApplication()) == null) {
+                    DriveAutoBackupManager.linkDriveUri(getApplication(), uri)
+                }
                 database.flushWalForBackup()
                 val dbFile = getApplication<Application>().getDatabasePath(PulseFitDatabase.DATABASE_NAME)
                 if (!dbFile.exists()) {
@@ -4870,19 +4923,27 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     }
                     return@launch
                 }
-                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { outputStream ->
+                val stream = runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                }.getOrNull() ?: getApplication<Application>().contentResolver.openOutputStream(uri)
+                stream?.use { outputStream ->
                     dbFile.inputStream().use { inputStream ->
                         inputStream.copyTo(outputStream)
                     }
+                    outputStream.flush()
                 }
+                val refreshed = DriveAutoBackupManager.getState(getApplication())
                 withContext(Dispatchers.Main) {
                     _uiState.update {
                         it.copy(
-                            backupStatusMessage = "✅ Copia exportada a Google Drive / Almacenamiento con éxito.",
-                            lastActionFeedback = "📁 Copia guardada en Google Drive"
+                            driveAutoBackupLinked = refreshed.isLinked,
+                            driveAutoBackupFileName = refreshed.fileName,
+                            driveAutoBackupLastFormatted = refreshed.formattedLastBackup(),
+                            backupStatusMessage = "✅ Copia exportada a Google Drive con éxito (auto-guardado activo).",
+                            lastActionFeedback = "☁️ Copia guardada en Google Drive"
                         )
                     }
-                    onResult(true, "Copia de seguridad guardada con éxito en Google Drive / Almacenamiento.")
+                    onResult(true, "Copia de seguridad guardada en Google Drive (auto-guardado activado).")
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -4893,16 +4954,27 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
-     * Encola una sincronización de respaldo en segundo plano que se ejecutará en cuanto el
-     * dispositivo disponga de conexión Wi-Fi y esté conectado al cargador de batería.
+     * Ejecuta inmediatamente una copia de seguridad en Google Drive si está vinculado,
+     * y encola un reintento automático en WorkManager en caso de no haber conexión.
      */
     fun triggerManualDriveBackup() {
-        PulseFitWorkScheduler.enqueueDeferredDriveBackup(getApplication())
-        _uiState.update {
-            it.copy(
-                backupStatusMessage = "⏳ Copia programada en segundo plano (se ejecutará con Wi-Fi y cargador conectado).",
-                lastActionFeedback = "☁️ Copia en cola para Google Drive"
-            )
+        viewModelScope.launch(Dispatchers.IO) {
+            val (ok, msg) = DriveAutoBackupManager.performBackupNow(getApplication())
+            if (!ok) {
+                PulseFitWorkScheduler.enqueueDeferredDriveBackup(getApplication())
+            }
+            val refreshed = DriveAutoBackupManager.getState(getApplication())
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        driveAutoBackupLinked = refreshed.isLinked,
+                        driveAutoBackupFileName = refreshed.fileName,
+                        driveAutoBackupLastFormatted = refreshed.formattedLastBackup(),
+                        backupStatusMessage = msg,
+                        lastActionFeedback = msg
+                    )
+                }
+            }
         }
     }
 
