@@ -48,12 +48,7 @@ class WebHubSyncManager(private val context: Context) {
     }
 
     fun setHubBaseUrl(url: String) {
-        val trimmed = url.trim()
-        if (trimmed.isBlank()) {
-            prefs.edit().remove(KEY_HUB_URL).apply()
-            return
-        }
-        val normalized = normalizeUrl(trimmed)
+        val normalized = normalizeUrl(url)
         prefs.edit().putString(KEY_HUB_URL, normalized).apply()
     }
 
@@ -96,10 +91,12 @@ class WebHubSyncManager(private val context: Context) {
      */
     suspend fun syncRoutinesFromHub(database: PulseFitDatabase): HubSyncResult = withContext(Dispatchers.IO) {
         val configuredUrl = getHubBaseUrl()
-        if (configuredUrl.isBlank()) {
-            return@withContext HubSyncResult.Error("Configura primero la URL de tu Hub Web opcional.")
-        }
         val urlsToTry = mutableListOf(configuredUrl)
+        if (configuredUrl == DEFAULT_PRIMARY_HUB_URL) {
+            urlsToTry.add(DEFAULT_FALLBACK_HUB_URL)
+        } else if (configuredUrl == DEFAULT_FALLBACK_HUB_URL) {
+            urlsToTry.add(DEFAULT_PRIMARY_HUB_URL)
+        }
 
         var lastException: Exception? = null
         for (candidateUrl in urlsToTry) {
@@ -382,17 +379,28 @@ class WebHubSyncManager(private val context: Context) {
             }
         }
 
-        // Mantener el día de entrenamiento adecuado sin resetear a ciegas a Día 1
+        // Mantener el día de entrenamiento adecuado sin resetear ni forzar jamás un día concreto
         val currentActivePlan = database.workoutPlanDao().getActivePlan()
         val allUpdated = database.workoutPlanDao().getAllWorkoutPlans()
         val routinePlans = allUpdated.filter { it.name.startsWith(activeRoutineName) }.sortedBy { it.id }
+        val coreRoutinePlans = routinePlans.filterNot {
+            it.name.contains("Día 4", ignoreCase = true) || it.name.contains("Opcional", ignoreCase = true)
+        }.ifEmpty { routinePlans }
+
         if (routinePlans.isNotEmpty()) {
-            val hasCompletedYesterday = database.workoutLogDao().getLogsSince(0L).isNotEmpty()
-            val targetPlan = if (hasCompletedYesterday && routinePlans.size >= 2) {
-                // Si la sesión de ayer ya fue completada, mañana corresponde el Día 2
-                routinePlans[1]
-            } else {
-                currentActivePlan?.takeIf { it.id in routinePlans.map { p -> p.id } } ?: routinePlans.firstOrNull()
+            val targetPlan = when {
+                currentActivePlan != null && routinePlans.any { it.id == currentActivePlan.id } -> currentActivePlan
+                else -> {
+                    val lastLog = database.workoutLogDao().getLogsSince(0L)
+                        .filter { it.totalDuration >= 60L }
+                        .maxByOrNull { it.date }
+                    val lastIdx = coreRoutinePlans.indexOfFirst { it.id == lastLog?.planId }
+                    if (lastIdx >= 0) {
+                        coreRoutinePlans[(lastIdx + 1) % coreRoutinePlans.size]
+                    } else {
+                        coreRoutinePlans.firstOrNull()
+                    }
+                }
             }
             if (targetPlan != null) {
                 database.workoutPlanDao().setActivePlan(targetPlan.id)

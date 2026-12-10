@@ -6,6 +6,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.health.connect.client.PermissionController
+import com.pulsefit.mobile.sync.HealthConnectSyncManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -599,7 +601,132 @@ fun LyftaProfileAndToolsScreen(
             }
         }
 
-        // 4. Herramientas Avanzadas (Coach IA + Salud BIA + Hub Web)
+        // 4. Sincronización con Samsung Health (vía Android Health Connect)
+        val hcPermissionLauncher = rememberLauncherForActivityResult(
+            contract = PermissionController.createRequestPermissionResultContract()
+        ) { granted ->
+            viewModel.refreshHealthConnectStatus()
+            if (granted.containsAll(HealthConnectSyncManager.REQUIRED_PERMISSIONS)) {
+                viewModel.syncAllHistoryToHealthConnect { _, msg ->
+                    Toast.makeText(profileContext, msg, Toast.LENGTH_LONG).show()
+                }
+            } else {
+                Toast.makeText(profileContext, "Concede los permisos en Health Connect para sincronizar con Samsung Health", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        Surface(
+            color = LyftaColors.CardDark,
+            border = BorderStroke(
+                1.dp,
+                if (state.healthConnectGranted) LyftaColors.Red.copy(alpha = 0.5f) else LyftaColors.BorderSubtle
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = if (state.healthConnectGranted) LyftaColors.Red else LyftaColors.TextSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Samsung Health (Health Connect)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = LyftaColors.TextPrimary
+                            )
+                            Text(
+                                text = state.healthConnectStatusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.healthConnectGranted) LyftaColors.Green else LyftaColors.TextMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (state.healthConnectGranted) {
+                        Surface(
+                            color = LyftaColors.GreenSoft,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "ACTIVO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = LyftaColors.Green,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (state.healthConnectGranted) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                viewModel.syncAllHistoryToHealthConnect { _, msg ->
+                                    Toast.makeText(profileContext, msg, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Red),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.weight(1.2f)
+                        ) {
+                            Text("❤️ Sincronizar sesiones", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { HealthConnectSyncManager.openHealthConnectSettings(profileContext) },
+                            border = BorderStroke(1.dp, LyftaColors.BorderBright),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Ajustes HC", color = LyftaColors.TextPrimary, fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            if (state.healthConnectAvailable) {
+                                hcPermissionLauncher.launch(HealthConnectSyncManager.REQUIRED_PERMISSIONS)
+                            } else {
+                                HealthConnectSyncManager.openHealthConnectSettings(profileContext)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Red),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "❤️ Conectar con Samsung Health",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Herramientas Avanzadas (Coach IA + Salud BIA + Hub Web)
         Text(
             text = "HERRAMIENTAS Y SERVIDOR",
             style = MaterialTheme.typography.labelSmall,

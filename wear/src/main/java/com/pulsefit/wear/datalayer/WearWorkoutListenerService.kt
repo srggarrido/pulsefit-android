@@ -85,15 +85,38 @@ class WearWorkoutListenerService : WearableListenerService() {
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         super.onDataChanged(dataEvents)
         dataEvents.forEach { event ->
-            if (event.dataItem.uri.path == DataLayerPaths.WORKOUT_STATE_PATH) {
-                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
-                val payloadJson = dataMap.getString(DataLayerPaths.KEY_PAYLOAD_JSON) ?: return@forEach
-                runCatching {
-                    val state = json.decodeFromString<WearWorkoutStatePayload>(payloadJson)
-                    WearWorkoutStateHolder.updateState(state)
+            when (event.dataItem.uri.path) {
+                DataLayerPaths.WORKOUT_STATE_PATH -> {
+                    val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                    val payloadJson = dataMap.getString(DataLayerPaths.KEY_PAYLOAD_JSON) ?: return@forEach
+                    runCatching {
+                        val state = json.decodeFromString<WearWorkoutStatePayload>(payloadJson)
+                        WearWorkoutStateHolder.updateState(state)
+                        if (state.phase == com.pulsefit.core.datalayer.IntervalPhase.FINISHED) {
+                            closeWatchNow()
+                        }
+                    }
+                }
+                DataLayerPaths.CLOSE_WATCH_APP_PATH -> {
+                    val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                    val closeTs = dataMap.getLong("close_ts", 0L)
+                    // Solo cerrar si la señal es reciente (< 30s) para no cerrar una sesión recién abierta
+                    if (closeTs == 0L || kotlin.math.abs(System.currentTimeMillis() - closeTs) < 30_000L) {
+                        closeWatchNow()
+                    }
                 }
             }
         }
+    }
+
+    private fun closeWatchNow() {
+        WearHapticAndToneHelper.triggerWatchCue(applicationContext, AlertCueType.WORKOUT_FINISHED)
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(LAUNCH_NOTIFICATION_ID)
+        }
+        WearWorkoutStateHolder.requestCloseWatch()
+        WearMainActivity.finishIfRunning()
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
@@ -106,12 +129,7 @@ class WearWorkoutListenerService : WearableListenerService() {
                 launchWatchActivityNow(sessionTitle)
             }
             DataLayerPaths.CLOSE_WATCH_APP_PATH -> {
-                WearHapticAndToneHelper.triggerWatchCue(applicationContext, AlertCueType.WORKOUT_FINISHED)
-                runCatching {
-                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    nm?.cancel(LAUNCH_NOTIFICATION_ID)
-                }
-                WearWorkoutStateHolder.requestCloseWatch()
+                closeWatchNow()
             }
             DataLayerPaths.TIMER_ALERT_PATH -> {
                 runCatching {
@@ -127,6 +145,9 @@ class WearWorkoutListenerService : WearableListenerService() {
                     val payloadJson = messageEvent.data.decodeToString()
                     val state = json.decodeFromString<WearWorkoutStatePayload>(payloadJson)
                     WearWorkoutStateHolder.updateState(state)
+                    if (state.phase == com.pulsefit.core.datalayer.IntervalPhase.FINISHED) {
+                        closeWatchNow()
+                    }
                 }
             }
         }

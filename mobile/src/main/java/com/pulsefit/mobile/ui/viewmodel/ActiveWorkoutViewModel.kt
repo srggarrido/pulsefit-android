@@ -33,6 +33,7 @@ import com.pulsefit.mobile.service.ExternalAudioApp
 import com.pulsefit.mobile.service.MediaIntegrationManager
 import com.pulsefit.mobile.service.WorkoutSoundPlayer
 import com.pulsefit.mobile.sync.DriveAutoBackupManager
+import com.pulsefit.mobile.sync.HealthConnectSyncManager
 import com.pulsefit.mobile.ui.screens.EquipmentFilterHelper
 import com.pulsefit.mobile.ui.screens.OneRepMaxCalculator
 import com.pulsefit.mobile.ui.screens.SetTypeTag
@@ -280,7 +281,10 @@ data class ActiveWorkoutUiState(
     val backupStatusMessage: String? = null,
     val driveAutoBackupLinked: Boolean = false,
     val driveAutoBackupFileName: String = "PulseFit_AutoBackup.sqlite",
-    val driveAutoBackupLastFormatted: String = "Pendiente"
+    val driveAutoBackupLastFormatted: String = "Pendiente",
+    val healthConnectAvailable: Boolean = false,
+    val healthConnectGranted: Boolean = false,
+    val healthConnectStatusText: String = "Comprobando Samsung Health..."
 ) {
     companion object {
         fun computeAge(birthDate: String): Int {
@@ -740,7 +744,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             }
             val initialPlans = database.workoutPlanDao().getAllWorkoutPlans()
 
-            // 1. Asegurar la rutina Full Body 4 Días con Calentamiento 5 min Elíptica + Circuitos C1-C4
+            // 1. Asegurar la rutina Full Body 4 Días con Calentamiento 5 min Elíptica + Circuitos C1-C5 + Core en los 3 días
             val fbPlan10 = initialPlans.find { it.id == 10L }
             if (fbPlan10 == null) {
                 database.workoutPlanDao().insertPlan(
@@ -762,10 +766,13 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         RoutineExerciseEntity(10L, 1L, WorkoutModality.STRENGTH.name, sets = 4, reps = 10, targetRepsDisplay = "8-10", restSec = 0, supersetGroup = "C1", orderIndex = 2),
                         RoutineExerciseEntity(10L, 22L, WorkoutModality.STRENGTH.name, sets = 4, reps = 10, targetRepsDisplay = "8-10", restSec = 0, supersetGroup = "C2", orderIndex = 3),
                         RoutineExerciseEntity(10L, 33L, WorkoutModality.STRENGTH.name, sets = 4, reps = 12, targetRepsDisplay = "10-12", restSec = 0, supersetGroup = "C3", orderIndex = 4),
-                        RoutineExerciseEntity(10L, 76L, WorkoutModality.STRENGTH.name, sets = 4, reps = 12, targetRepsDisplay = "10-12", restSec = 90, supersetGroup = "C4", orderIndex = 5),
-                        RoutineExerciseEntity(10L, 122L, WorkoutModality.CARDIO.name, sets = 1, reps = 1, targetRepsDisplay = "15 min", durationSec = 900, restSec = 60, supersetGroup = "", orderIndex = 6),
-                        RoutineExerciseEntity(10L, 125L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 7),
-                        RoutineExerciseEntity(10L, 126L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 8)
+                        RoutineExerciseEntity(10L, 71L, WorkoutModality.STRENGTH.name, sets = 4, reps = 12, targetRepsDisplay = "10-12", restSec = 0, supersetGroup = "C4", orderIndex = 5),
+                        RoutineExerciseEntity(10L, 59L, WorkoutModality.STRENGTH.name, sets = 3, reps = 15, targetRepsDisplay = "12-15", restSec = 90, supersetGroup = "C5", orderIndex = 6),
+                        RoutineExerciseEntity(10L, 87L, WorkoutModality.STRENGTH.name, sets = 3, reps = 40, targetRepsDisplay = "35-45s", durationSec = 40, restSec = 45, supersetGroup = "", orderIndex = 7),
+                        RoutineExerciseEntity(10L, 95L, WorkoutModality.STRENGTH.name, sets = 3, reps = 12, targetRepsDisplay = "12/lado", durationSec = 0, restSec = 45, supersetGroup = "", orderIndex = 8),
+                        RoutineExerciseEntity(10L, 122L, WorkoutModality.CARDIO.name, sets = 1, reps = 1, targetRepsDisplay = "15 min", durationSec = 900, restSec = 60, supersetGroup = "", orderIndex = 9),
+                        RoutineExerciseEntity(10L, 125L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 10),
+                        RoutineExerciseEntity(10L, 126L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 11)
                     )
                 )
             }
@@ -792,10 +799,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         RoutineExerciseEntity(11L, 4L, WorkoutModality.STRENGTH.name, sets = 4, reps = 10, targetRepsDisplay = "8-10", restSec = 0, supersetGroup = "C2", orderIndex = 3),
                         RoutineExerciseEntity(11L, 43L, WorkoutModality.STRENGTH.name, sets = 4, reps = 12, targetRepsDisplay = "10-12", restSec = 0, supersetGroup = "C3", orderIndex = 4),
                         RoutineExerciseEntity(11L, 78L, WorkoutModality.STRENGTH.name, sets = 4, reps = 12, targetRepsDisplay = "10-12", restSec = 90, supersetGroup = "C4", orderIndex = 5),
-                        RoutineExerciseEntity(11L, 65L, WorkoutModality.STRENGTH.name, sets = 3, reps = 15, targetRepsDisplay = "12-15", restSec = 45, supersetGroup = "", orderIndex = 6),
-                        RoutineExerciseEntity(11L, 117L, WorkoutModality.CARDIO.name, sets = 1, reps = 1, targetRepsDisplay = "15 min", durationSec = 900, restSec = 60, supersetGroup = "", orderIndex = 7),
-                        RoutineExerciseEntity(11L, 125L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 8),
-                        RoutineExerciseEntity(11L, 126L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 9)
+                        RoutineExerciseEntity(11L, 65L, WorkoutModality.STRENGTH.name, sets = 3, reps = 15, targetRepsDisplay = "12-15", restSec = 90, supersetGroup = "C5", orderIndex = 6),
+                        RoutineExerciseEntity(11L, 90L, WorkoutModality.STRENGTH.name, sets = 3, reps = 15, targetRepsDisplay = "12-15", durationSec = 0, restSec = 45, supersetGroup = "", orderIndex = 7),
+                        RoutineExerciseEntity(11L, 117L, WorkoutModality.CARDIO.name, sets = 1, reps = 1, targetRepsDisplay = "15 min", durationSec = 900, restSec = 60, supersetGroup = "", orderIndex = 8),
+                        RoutineExerciseEntity(11L, 125L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 9),
+                        RoutineExerciseEntity(11L, 126L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 10)
                     )
                 )
             }
@@ -824,9 +832,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         RoutineExerciseEntity(12L, 51L, WorkoutModality.STRENGTH.name, sets = 4, reps = 12, targetRepsDisplay = "10-12", restSec = 0, supersetGroup = "C4", orderIndex = 5),
                         RoutineExerciseEntity(12L, 53L, WorkoutModality.STRENGTH.name, sets = 4, reps = 15, targetRepsDisplay = "12-15", restSec = 90, supersetGroup = "C5", orderIndex = 6),
                         RoutineExerciseEntity(12L, 59L, WorkoutModality.STRENGTH.name, sets = 3, reps = 15, targetRepsDisplay = "12-15", restSec = 45, supersetGroup = "", orderIndex = 7),
-                        RoutineExerciseEntity(12L, 120L, WorkoutModality.CARDIO.name, sets = 1, reps = 1, targetRepsDisplay = "15 min", durationSec = 900, restSec = 60, supersetGroup = "", orderIndex = 8),
-                        RoutineExerciseEntity(12L, 125L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 9),
-                        RoutineExerciseEntity(12L, 126L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 10)
+                        RoutineExerciseEntity(12L, 96L, WorkoutModality.STRENGTH.name, sets = 3, reps = 12, targetRepsDisplay = "10-12/lado", durationSec = 0, restSec = 45, supersetGroup = "", orderIndex = 8),
+                        RoutineExerciseEntity(12L, 88L, WorkoutModality.STRENGTH.name, sets = 3, reps = 30, targetRepsDisplay = "25-30s/lado", durationSec = 30, restSec = 45, supersetGroup = "", orderIndex = 9),
+                        RoutineExerciseEntity(12L, 120L, WorkoutModality.CARDIO.name, sets = 1, reps = 1, targetRepsDisplay = "15 min", durationSec = 900, restSec = 60, supersetGroup = "", orderIndex = 10),
+                        RoutineExerciseEntity(12L, 125L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 11),
+                        RoutineExerciseEntity(12L, 126L, WorkoutModality.STRENGTH.name, sets = 1, reps = 1, targetRepsDisplay = "45s", durationSec = 45, restSec = 30, supersetGroup = "", orderIndex = 12)
                     )
                 )
             }
@@ -967,12 +977,22 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 } else allPlans
             } else allPlans
 
+            // Asegurar equilibrio biomecánico (3 cabezas del hombro + core en los 3 días) en instalaciones actualizadas
+            if (!profilePrefs.getBoolean("add_core_3days_full_v12", false)) {
+                ensureBiomechanicsAndShouldersInPlans(database)
+                advanceActivePlanFromLastCompletedLog(database)
+                profilePrefs.edit().putBoolean("add_core_3days_full_v12", true).apply()
+            }
+
             val allSetLogs = database.workoutLogDao().getAllSetLogs()
             // Cargar logs existentes del usuario (sin inyectar datos ficticios)
             val recentLogs = database.workoutLogDao().getLogsSince(0L)
             val driveBackupState = DriveAutoBackupManager.getState(getApplication())
+            val hcStatus = HealthConnectSyncManager.getStatus(getApplication())
 
-            val routineDetails = database.workoutPlanDao().getRoutineExercisesForPlan(activePlan.id)
+            val refreshedPlansAfterMigration = database.workoutPlanDao().getAllWorkoutPlans()
+            val resolvedActivePlan = database.workoutPlanDao().getActivePlan() ?: activePlan
+            val routineDetails = database.workoutPlanDao().getRoutineExercisesForPlan(resolvedActivePlan.id)
             val uiItems = mapRoutineDetailsToUiItems(routineDetails, allSetLogs)
             val recentMetrics = database.bodyMetricDao().getRecentMetrics()
 
@@ -993,9 +1013,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             val latestM = recentMetrics.firstOrNull()
             _uiState.update { state ->
                 state.copy(
-                    activePlanId = activePlan.id,
-                    activePlanName = activePlan.name,
-                    activePlanGoal = activePlan.goal,
+                    activePlanId = resolvedActivePlan.id,
+                    activePlanName = resolvedActivePlan.name,
+                    activePlanGoal = resolvedActivePlan.goal,
                     activePlanDurationWeeks = savedWeeks,
                     activePlanDaysPerWeek = savedDaysPerWeek,
                     totalPlannedSessionsInCycle = totalPlanned,
@@ -1009,7 +1029,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     restDurationSec = initialRest,
                     remainingSeconds = initialRest,
                     allExercisesCatalog = allExercises,
-                    savedWorkoutPlans = refreshedPlans,
+                    savedWorkoutPlans = refreshedPlansAfterMigration,
                     cardioExercisesCatalog = cardioCatalog,
                     recentWorkoutLogs = recentLogs,
                     allSetLogsHistory = allSetLogs,
@@ -1035,7 +1055,10 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     driveAutoBackupLinked = driveBackupState.isLinked,
                     driveAutoBackupFileName = driveBackupState.fileName,
                     driveAutoBackupLastFormatted = driveBackupState.formattedLastBackup(),
-                    backupStatusMessage = driveBackupState.lastStatusMessage.takeIf { it.isNotBlank() }
+                    backupStatusMessage = driveBackupState.lastStatusMessage.takeIf { it.isNotBlank() },
+                    healthConnectAvailable = hcStatus.isAvailable,
+                    healthConnectGranted = hcStatus.hasPermissions,
+                    healthConnectStatusText = hcStatus.statusText
                 )
             }
             syncCurrentStateToWatchAsync()
@@ -1052,8 +1075,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
     companion object {
         val CARDIO_EXERCISE_IDS = setOf(117L, 118L, 119L, 120L, 121L, 122L, 123L, 124L, 127L, 137L)
-        val FINAL_CARDIO_OPTION_IDS = listOf(120L, 117L, 122L, 137L) // Bici, Elíptica, Remo Concept2, Esquí
+        val FINAL_CARDIO_OPTION_IDS = listOf(120L, 117L, 122L, 137L, 119L) // Bici, Elíptica, Remo Concept2, Esquí, Cinta Inclinada
         val BILATERAL_DUMBBELL_IDS = setOf(1L, 4L, 8L, 9L, 20L, 43L, 48L, 50L, 55L, 57L, 59L, 62L, 63L, 67L, 71L, 72L, 82L, 98L, 109L)
+        val ISOLATION_EXERCISE_IDS = setOf(59L, 60L, 62L, 63L, 65L, 71L, 72L, 75L, 76L, 78L, 82L, 83L, 85L, 53L)
 
         fun volumeMultiplierForExercise(exerciseId: Long, exerciseName: String = ""): Float {
             val isBilateral = exerciseId in BILATERAL_DUMBBELL_IDS ||
@@ -1115,7 +1139,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 val r = fixedList[idx]
                 r.modality == WorkoutModality.STRENGTH.name &&
                     r.sets >= 2 &&
-                    r.exerciseId !in setOf(125L, 126L, 127L, 128L)
+                    r.exerciseId !in setOf(87L, 88L, 90L, 95L, 96L, 125L, 126L, 127L, 128L)
             }
             if (mainStrengthIndices.size >= 2) {
                 mainStrengthIndices.forEachIndexed { pos, idx ->
@@ -1209,6 +1233,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             }
 
             var progressionHint = ""
+            val isIsolationEx = ex.id in ISOLATION_EXERCISE_IDS
             val smartSetsList = if (mode == WorkoutTrainingMode.STRENGTH) {
                 val lastStartWeight = lastSessionSets.firstOrNull()?.weightKg ?: 0f
                 val consecutiveSessionsAtStart = if (lastStartWeight > 0f) {
@@ -1218,26 +1243,41 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     }.size
                 } else 0
 
+                // Progresión gradual y segura: consolidar mínimo 3 sesiones en el mismo peso inicial
+                // cumpliendo repeticiones objetivo antes de sugerir subir (y SOLO en la Serie 1).
                 val metTargetRepsLastTime = lastSessionSets.isNotEmpty() &&
-                    lastSessionSets.first().repsCompleted >= (targetRepsNum - 2).coerceAtLeast(6)
-                val shouldProgressWeight = consecutiveSessionsAtStart >= 2 && metTargetRepsLastTime
+                    lastSessionSets.first().repsCompleted >= (targetRepsNum - 1).coerceAtLeast(8)
+                val shouldProgressWeight = consecutiveSessionsAtStart >= 3 && metTargetRepsLastTime
 
-                val secondSetWeight = lastSessionSets.getOrNull(1)?.weightKg ?: lastStartWeight
-                val isAscendingPyramid = secondSetWeight > lastStartWeight + 0.4f
-
-                val suggestedStep = when {
+                val suggestedStartStep = when {
                     !shouldProgressWeight -> 0f
-                    isAscendingPyramid -> (secondSetWeight - lastStartWeight).coerceIn(1f, 2.5f)
-                    lastStartWeight >= 20f -> 2.5f
-                    else -> 2f
+                    isIsolationEx || lastStartWeight < 15f -> 1f
+                    lastStartWeight >= 30f -> 2f
+                    else -> 1.5f
                 }
 
+                // Detectar si en la última serie de un ejercicio de aislamiento hubo un salto demasiado brusco
+                // (p. ej. Tríceps cuerda 12.5 -> 15 -> 17.5 -> 20 kg) para suavizar el tope y cuidar la técnica.
+                val lastIdxInSession = lastSessionSets.lastIndex
+                val lastWeightInSession = lastSessionSets.lastOrNull()?.weightKg ?: 0f
+                val prevToLastWeight = if (lastIdxInSession >= 1) lastSessionSets[lastIdxInSession - 1].weightKg else 0f
+                val trimExcessiveTopSet = isIsolationEx &&
+                    lastSessionSets.size >= 3 &&
+                    lastStartWeight > 0f &&
+                    lastWeightInSession >= lastStartWeight * 1.45f &&
+                    (lastWeightInSession - prevToLastWeight) >= 2f
+
                 if (lastSessionSets.isNotEmpty()) {
-                    if (shouldProgressWeight && suggestedStep > 0f) {
-                        val nextStart = lastStartWeight + suggestedStep
-                        progressionHint = "📈 Progresión semanal: inicio sugerido ${formatKgClean(lastStartWeight)} → ${formatKgClean(nextStart)} kg"
-                    } else {
-                        progressionHint = "💡 Pesos sugeridos de tu última sesión (consolida esta semana)"
+                    progressionHint = when {
+                        trimExcessiveTopSet -> {
+                            val cappedTop = ((prevToLastWeight * 2f).roundToInt() / 2f)
+                            "🛡️ Última serie suavizada (${formatKgClean(lastWeightInSession)} → ${formatKgClean(cappedTop)} kg) para técnica limpia"
+                        }
+                        shouldProgressWeight && suggestedStartStep > 0f -> {
+                            val nextStart = lastStartWeight + suggestedStartStep
+                            "📈 Progresión suave: inicio sugerido ${formatKgClean(lastStartWeight)} → ${formatKgClean(nextStart)} kg (tras $consecutiveSessionsAtStart sesiones)"
+                        }
+                        else -> "💡 Consolidación ($consecutiveSessionsAtStart/3): mantén tus pesos y domina la técnica"
                     }
                 }
 
@@ -1257,11 +1297,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         lastSessionSets.isNotEmpty() -> lastSessionSets.last().weightKg
                         else -> 0f
                     }
-                    val proposedWeight = if (baseWeightForSet > 0f) {
-                        val raw = baseWeightForSet + suggestedStep
-                        ((raw * 2f).roundToInt() / 2f)
-                    } else {
-                        0f
+                    val proposedWeight = when {
+                        baseWeightForSet <= 0f -> 0f
+                        trimExcessiveTopSet && idx == targetSetCount - 1 -> ((prevToLastWeight * 2f).roundToInt() / 2f)
+                        idx == 0 -> (((baseWeightForSet + suggestedStartStep) * 2f).roundToInt() / 2f)
+                        else -> ((baseWeightForSet * 2f).roundToInt() / 2f)
                     }
 
                     WorkoutSetUiState(
@@ -1594,8 +1634,21 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
+     * Carga la lista de ejercicios de un día SOLO para ojear/inspeccionar en modo lectura,
+     * SIN iniciar sesión, SIN crear registro en el historial y SIN abrir el reloj.
+     */
+    suspend fun loadPlanPreviewExercises(planId: Long): List<RoutineExerciseWithDetails> = withContext(Dispatchers.IO) {
+        val plan = database.workoutPlanDao().getAllWorkoutPlans().find { it.id == planId }
+        if (plan != null) {
+            ensurePlanExercisesAreComplete(database, plan)
+        }
+        database.workoutPlanDao().getRoutineExercisesForPlan(planId)
+    }
+
+    /**
      * Selecciona un plan específico y arranca inmediatamente una sesión de entrenamiento activa
      * con el cronómetro global en marcha (estilo Lyfta: 1 toque para entrenar).
+     * NO inserta fila en workout_logs hasta que el usuario marque al menos 1 serie o finalice.
      */
     fun selectPlanAndStartWorkout(planId: Long) {
         timerJob?.cancel()
@@ -1616,14 +1669,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             val first = uiItems.firstOrNull()
             val firstRest = first?.restSec?.takeIf { it > 0 } ?: 60
 
-            val logId = database.workoutLogDao().insertWorkoutLog(
-                WorkoutLogEntity(
-                    planId = selectedPlan.id,
-                    totalDuration = 0L,
-                    avgHeartRate = _uiState.value.watchHeartRateBpm
-                )
-            )
-            activeWorkoutLogId = logId
+            // Diferir la creación del WorkoutLogEntity hasta que se complete al menos 1 serie o se pulse Finalizar
+            activeWorkoutLogId = null
 
             _uiState.update { state ->
                 state.copy(
@@ -2350,24 +2397,24 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
         val (effortLabel, adaptationMsg, weightDelta, repsDelta, restDelta) = when (rating) {
             SessionEffortRating.EASY -> listOf(
-                "Poco exigente (+Carga aplicada)",
-                "📈 Próximas sesiones adaptadas: +2,50 Kg y +1 repetición por serie al haberte resultado poco exigente.",
-                2.5f,
-                1,
-                -5
+                "Poco exigente (+Carga suave)",
+                "📈 Próximas sesiones: subida muy gradual (+1 kg en básicos tras consolidar) para progresar sin riesgo.",
+                1.0f,
+                0,
+                0
             )
             SessionEffortRating.OPTIMAL -> listOf(
                 "Me sentí bien (Ritmo óptimo)",
-                "✅ Próximas sesiones adaptadas: Se consolida la carga actual y se suma +1 repetición de progresión.",
+                "✅ Próximas sesiones: se consolida la carga actual priorizando técnica limpia.",
                 0.0f,
-                1,
+                0,
                 0
             )
             SessionEffortRating.HARD -> listOf(
                 "Muy exigente (Descarga aplicada)",
-                "🛡️ Próximas sesiones adaptadas: -2,50 Kg de peso y +15s de descanso por serie para evitar fatiga excesiva.",
-                -2.5f,
-                -1,
+                "🛡️ Próximas sesiones: ligero ajuste de carga (-1,5 kg) y +15s de descanso para recuperar mejor.",
+                -1.5f,
+                0,
                 15
             )
         }
@@ -2491,12 +2538,15 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             }
 
             val currentPlanId = snapshot.activePlanId
-            val programDays = snapshot.activeProgramSplitDays
-            val currentIdx = programDays.indexOfFirst { it.id == currentPlanId }
-            val nextPlanId = if (currentIdx >= 0 && programDays.isNotEmpty()) {
-                programDays[(currentIdx + 1) % programDays.size].id
+            val allProgramDays = snapshot.activeProgramSplitDays
+            val coreProgramDays = allProgramDays.filterNot {
+                it.id == 13L || it.name.contains("Día 4", ignoreCase = true) || it.name.contains("Opcional", ignoreCase = true)
+            }.ifEmpty { allProgramDays }
+            val currentIdx = coreProgramDays.indexOfFirst { it.id == currentPlanId }
+            val nextPlanId = if (currentIdx >= 0 && coreProgramDays.isNotEmpty()) {
+                coreProgramDays[(currentIdx + 1) % coreProgramDays.size].id
             } else {
-                currentPlanId
+                coreProgramDays.firstOrNull()?.id ?: currentPlanId
             }
             if (nextPlanId != currentPlanId) {
                 database.workoutPlanDao().setActivePlan(nextPlanId)
@@ -2520,18 +2570,40 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             syncCurrentStateToWatchAsync()
             wearableSyncManager.closeWatchApp()
 
+            // Sincronización automática con Samsung Health (vía Android Health Connect)
+            val sessionVolKg = updatedSetLogs.filter { it.workoutLogId == logId }.sumOf { s ->
+                val exName = snapshot.allExercisesCatalog.find { it.id == s.exerciseId }?.name.orEmpty()
+                (s.weightKg * s.repsCompleted * volumeMultiplierForExercise(s.exerciseId, exName)).toDouble()
+            }.toLong()
+            val volLabel = if (sessionVolKg >= 1000L) String.format(Locale.getDefault(), "%.1ft", sessionVolKg / 1000.0) else "${sessionVolKg}kg"
+            val shortPlanTitle = snapshot.activePlanName.substringAfter(" • ").ifBlank { snapshot.activePlanName }
+            HealthConnectSyncManager.writeWorkoutSession(
+                context = getApplication(),
+                workoutLogId = logId,
+                title = "PulseFit • $shortPlanTitle",
+                notes = "Volumen: $volLabel • $totalCompletedSets series • $effortLabel",
+                endTimeMillis = System.currentTimeMillis(),
+                durationSeconds = elapsedSec,
+                caloriesKcal = totalKcalBurned,
+                avgHeartRateBpm = avgHr
+            )
+
             // Guardado automático en Google Drive tras finalizar cada sesión
             val (backupOk, backupMsg) = DriveAutoBackupManager.performBackupNow(getApplication())
             if (!backupOk) {
                 PulseFitWorkScheduler.enqueueDeferredDriveBackup(getApplication())
             }
             val refreshedDrive = DriveAutoBackupManager.getState(getApplication())
+            val refreshedHc = HealthConnectSyncManager.getStatus(getApplication())
             _uiState.update {
                 it.copy(
                     driveAutoBackupLinked = refreshedDrive.isLinked,
                     driveAutoBackupFileName = refreshedDrive.fileName,
                     driveAutoBackupLastFormatted = refreshedDrive.formattedLastBackup(),
-                    backupStatusMessage = backupMsg
+                    backupStatusMessage = backupMsg,
+                    healthConnectAvailable = refreshedHc.isAvailable,
+                    healthConnectGranted = refreshedHc.hasPermissions,
+                    healthConnectStatusText = refreshedHc.statusText
                 )
             }
         }
@@ -4594,6 +4666,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 }
             }
 
+            ensureBiomechanicsAndShouldersInPlans(database)
+
             val allPlans = database.workoutPlanDao().getAllWorkoutPlans()
                     val activePlan = database.workoutPlanDao().getActivePlan() ?: allPlans.firstOrNull()
                     val details = if (activePlan != null) {
@@ -4974,6 +5048,307 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                         lastActionFeedback = msg
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Garantiza el equilibrio biomecánico en los 3 días de fuerza principales:
+     * - Día 1: Sentadilla Goblet (#33), Curl Bíceps con Mancuernas (#71), Elevaciones Laterales (#59), Plancha RKC (#87) y Press Pallof (#95)
+     * - Día 2: Peso Muerto Rumano (#43), Face Pull (#65) y Crunch en Polea Alta (#90)
+     * - Día 3: Press Militar (#55), Dead Bug (#96) y Plancha Lateral (#88)
+     */
+    private suspend fun ensureBiomechanicsAndShouldersInPlans(database: PulseFitDatabase) {
+        val plans = database.workoutPlanDao().getAllWorkoutPlans()
+        val mainPlans = plans.filter {
+            it.id in 10L..12L || it.name.contains("Full Body", ignoreCase = true)
+        }
+        for (plan in mainPlans) {
+            val isDay1 = plan.id == 10L || Regex("Día\\s*1|Dia\\s*1", RegexOption.IGNORE_CASE).containsMatchIn(plan.name)
+            val isDay2 = plan.id == 11L || Regex("Día\\s*2|Dia\\s*2", RegexOption.IGNORE_CASE).containsMatchIn(plan.name)
+            val isDay3 = plan.id == 12L || Regex("Día\\s*3|Dia\\s*3", RegexOption.IGNORE_CASE).containsMatchIn(plan.name)
+            if (!isDay1 && !isDay2 && !isDay3) continue
+
+            val current = database.workoutPlanDao().getRoutineExercisesForPlan(plan.id).map { it.routineExercise }.toMutableList()
+            if (current.isEmpty()) continue
+            var changed = false
+
+            val coreFinisherIds = setOf(87L, 88L, 90L, 95L, 96L)
+            val nonCircuitIds = coreFinisherIds + setOf(125L, 126L, 127L, 128L)
+
+            if (isDay1) {
+                // 1) Asegurar Curl Bíceps con Mancuernas (#71) en lugar de Polea (#76)
+                current.forEachIndexed { idx, r ->
+                    if (r.exerciseId == 76L) {
+                        current[idx] = r.copy(exerciseId = 71L)
+                        changed = true
+                    }
+                    // 2) Asegurar Sentadilla Goblet (#33) en Día 1 si tenía Peso Muerto (#43)
+                    if (r.exerciseId == 43L) {
+                        current[idx] = r.copy(exerciseId = 33L)
+                        changed = true
+                    }
+                }
+                // 3) Añadir Elevaciones Laterales con Mancuernas (#59) si no están presentes en Día 1
+                if (current.none { it.exerciseId == 59L || it.exerciseId == 60L }) {
+                    val insertPos = current.indexOfLast {
+                        it.modality == WorkoutModality.STRENGTH.name && it.sets >= 2 && it.exerciseId !in nonCircuitIds
+                    }.let { if (it >= 0) it + 1 else current.size }
+                    current.add(
+                        insertPos,
+                        RoutineExerciseEntity(
+                            planId = plan.id,
+                            exerciseId = 59L,
+                            modality = WorkoutModality.STRENGTH.name,
+                            sets = 3,
+                            reps = 15,
+                            targetRepsDisplay = "12-15",
+                            durationSec = 0,
+                            restSec = 90,
+                            supersetGroup = "C5",
+                            orderIndex = insertPos + 1
+                        )
+                    )
+                    changed = true
+                }
+                // 4) Bloque de Core Día 1: Plancha RKC (#87) + Press Pallof en Polea (#95) antes del cardio final
+                if (current.none { it.exerciseId == 87L }) {
+                    val insertPos = current.indexOfLast {
+                        it.modality == WorkoutModality.STRENGTH.name && it.sets >= 2 && it.exerciseId !in setOf(125L, 126L, 127L, 128L)
+                    }.let { if (it >= 0) it + 1 else current.size }
+                    current.add(
+                        insertPos,
+                        RoutineExerciseEntity(
+                            planId = plan.id,
+                            exerciseId = 87L,
+                            modality = WorkoutModality.STRENGTH.name,
+                            sets = 3,
+                            reps = 40,
+                            targetRepsDisplay = "35-45s",
+                            durationSec = 40,
+                            restSec = 45,
+                            supersetGroup = "",
+                            orderIndex = insertPos + 1
+                        )
+                    )
+                    changed = true
+                }
+                if (current.none { it.exerciseId == 95L }) {
+                    val insertPos = current.indexOfLast {
+                        it.modality == WorkoutModality.STRENGTH.name && it.sets >= 2 && it.exerciseId !in setOf(125L, 126L, 127L, 128L)
+                    }.let { if (it >= 0) it + 1 else current.size }
+                    current.add(
+                        insertPos,
+                        RoutineExerciseEntity(
+                            planId = plan.id,
+                            exerciseId = 95L,
+                            modality = WorkoutModality.STRENGTH.name,
+                            sets = 3,
+                            reps = 12,
+                            targetRepsDisplay = "12/lado",
+                            durationSec = 0,
+                            restSec = 45,
+                            supersetGroup = "",
+                            orderIndex = insertPos + 1
+                        )
+                    )
+                    changed = true
+                }
+            }
+
+            if (isDay2) {
+                // Añadir Face Pull (#65, deltoides posterior) si no está en Día 2
+                if (current.none { it.exerciseId == 65L }) {
+                    val insertPos = current.indexOfLast {
+                        it.modality == WorkoutModality.STRENGTH.name && it.sets >= 2 && it.exerciseId !in nonCircuitIds
+                    }.let { if (it >= 0) it + 1 else current.size }
+                    current.add(
+                        insertPos,
+                        RoutineExerciseEntity(
+                            planId = plan.id,
+                            exerciseId = 65L,
+                            modality = WorkoutModality.STRENGTH.name,
+                            sets = 3,
+                            reps = 15,
+                            targetRepsDisplay = "12-15",
+                            durationSec = 0,
+                            restSec = 90,
+                            supersetGroup = "C5",
+                            orderIndex = insertPos + 1
+                        )
+                    )
+                    changed = true
+                }
+                // Bloque de Core Día 2: Crunch Abdominal en Polea Alta (#90) antes del cardio final
+                if (current.none { it.exerciseId == 90L }) {
+                    val insertPos = current.indexOfLast {
+                        it.modality == WorkoutModality.STRENGTH.name && it.sets >= 2 && it.exerciseId !in setOf(125L, 126L, 127L, 128L)
+                    }.let { if (it >= 0) it + 1 else current.size }
+                    current.add(
+                        insertPos,
+                        RoutineExerciseEntity(
+                            planId = plan.id,
+                            exerciseId = 90L,
+                            modality = WorkoutModality.STRENGTH.name,
+                            sets = 3,
+                            reps = 15,
+                            targetRepsDisplay = "12-15",
+                            durationSec = 0,
+                            restSec = 45,
+                            supersetGroup = "",
+                            orderIndex = insertPos + 1
+                        )
+                    )
+                    changed = true
+                }
+            }
+
+            if (isDay3) {
+                // Bloque de Core Día 3: Dead Bug (#96) + Plancha Lateral (#88) antes del cardio final
+                if (current.none { it.exerciseId == 96L }) {
+                    val insertPos = current.indexOfLast {
+                        it.modality == WorkoutModality.STRENGTH.name && it.sets >= 2 && it.exerciseId !in setOf(125L, 126L, 127L, 128L)
+                    }.let { if (it >= 0) it + 1 else current.size }
+                    current.add(
+                        insertPos,
+                        RoutineExerciseEntity(
+                            planId = plan.id,
+                            exerciseId = 96L,
+                            modality = WorkoutModality.STRENGTH.name,
+                            sets = 3,
+                            reps = 12,
+                            targetRepsDisplay = "10-12/lado",
+                            durationSec = 0,
+                            restSec = 45,
+                            supersetGroup = "",
+                            orderIndex = insertPos + 1
+                        )
+                    )
+                    changed = true
+                }
+                if (current.none { it.exerciseId == 88L }) {
+                    val insertPos = current.indexOfLast {
+                        it.modality == WorkoutModality.STRENGTH.name && it.sets >= 2 && it.exerciseId !in setOf(125L, 126L, 127L, 128L)
+                    }.let { if (it >= 0) it + 1 else current.size }
+                    current.add(
+                        insertPos,
+                        RoutineExerciseEntity(
+                            planId = plan.id,
+                            exerciseId = 88L,
+                            modality = WorkoutModality.STRENGTH.name,
+                            sets = 3,
+                            reps = 30,
+                            targetRepsDisplay = "25-30s/lado",
+                            durationSec = 30,
+                            restSec = 45,
+                            supersetGroup = "",
+                            orderIndex = insertPos + 1
+                        )
+                    )
+                    changed = true
+                }
+            }
+
+            if (changed) {
+                // Re-etiquetar circuito continuo C1..Cn (excluyendo finishers de core y estiramientos)
+                val strengthIndices = current.indices.filter { idx ->
+                    val r = current[idx]
+                    r.modality == WorkoutModality.STRENGTH.name && r.sets >= 2 && r.exerciseId !in nonCircuitIds
+                }
+                strengthIndices.forEachIndexed { pos, idx ->
+                    current[idx] = current[idx].copy(
+                        supersetGroup = "C${pos + 1}",
+                        restSec = if (pos == strengthIndices.lastIndex) 90 else 0
+                    )
+                }
+                database.workoutPlanDao().deleteRoutineExercisesForPlan(plan.id)
+                database.workoutPlanDao().insertRoutineExercises(
+                    current.mapIndexed { idx, entity -> entity.copy(orderIndex = idx + 1) }
+                )
+            }
+        }
+    }
+
+    /**
+     * Posiciona el plan activo exactamente en el día siguiente al último entrenamiento completado.
+     */
+    private suspend fun advanceActivePlanFromLastCompletedLog(database: PulseFitDatabase) {
+        val lastLog = database.workoutLogDao().getLogsSince(0L)
+            .filter { it.totalDuration >= 60L }
+            .maxByOrNull { it.date } ?: return
+        val allPlans = database.workoutPlanDao().getAllWorkoutPlans()
+        val lastPlan = allPlans.find { it.id == lastLog.planId } ?: return
+        val prefix = lastPlan.name.substringBefore(" • ").trim()
+        val programCoreDays = allPlans.filter { p ->
+            p.name.startsWith("$prefix • ") &&
+                !p.name.contains("Día 4", ignoreCase = true) &&
+                !p.name.contains("Opcional", ignoreCase = true)
+        }.sortedBy { it.id }
+        val idx = programCoreDays.indexOfFirst { it.id == lastPlan.id }
+        if (idx >= 0 && programCoreDays.isNotEmpty()) {
+            val nextPlan = programCoreDays[(idx + 1) % programCoreDays.size]
+            database.workoutPlanDao().setActivePlan(nextPlan.id)
+        }
+    }
+
+    fun refreshHealthConnectStatus() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val status = HealthConnectSyncManager.getStatus(getApplication())
+            _uiState.update {
+                it.copy(
+                    healthConnectAvailable = status.isAvailable,
+                    healthConnectGranted = status.hasPermissions,
+                    healthConnectStatusText = status.statusText
+                )
+            }
+        }
+    }
+
+    fun syncAllHistoryToHealthConnect(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val logs = database.workoutLogDao().getLogsSince(0L).filter { it.totalDuration >= 60L }
+            val allSets = database.workoutLogDao().getAllSetLogs()
+            val allPlans = database.workoutPlanDao().getAllWorkoutPlans()
+            val allEx = database.exerciseDao().getAllExercises()
+            var syncedCount = 0
+            var lastError = ""
+            for (log in logs) {
+                val sets = allSets.filter { it.workoutLogId == log.id }
+                val volKg = sets.sumOf { s ->
+                    val name = allEx.find { it.id == s.exerciseId }?.name.orEmpty()
+                    (s.weightKg * s.repsCompleted * volumeMultiplierForExercise(s.exerciseId, name)).toDouble()
+                }.toLong()
+                val volLabel = if (volKg >= 1000L) String.format(Locale.getDefault(), "%.1ft", volKg / 1000.0) else "${volKg}kg"
+                val planTitle = allPlans.find { it.id == log.planId }?.name?.substringAfter(" • ") ?: "Entrenamiento"
+                val estKcal = ((log.totalDuration / 60.0) * 6.5).roundToInt().coerceAtLeast(80)
+                val (ok, msg) = HealthConnectSyncManager.writeWorkoutSession(
+                    context = getApplication(),
+                    workoutLogId = log.id,
+                    title = "PulseFit • $planTitle",
+                    notes = "Volumen: $volLabel • ${sets.size} series",
+                    endTimeMillis = log.date,
+                    durationSeconds = log.totalDuration,
+                    caloriesKcal = estKcal,
+                    avgHeartRateBpm = log.avgHeartRate
+                )
+                if (ok) syncedCount++ else lastError = msg
+            }
+            val refreshed = HealthConnectSyncManager.getStatus(getApplication())
+            val finalMsg = if (syncedCount > 0) {
+                "❤️ $syncedCount ${if (syncedCount == 1) "sesión sincronizada" else "sesiones sincronizadas"} con Samsung Health"
+            } else {
+                lastError.ifBlank { "No hay sesiones completadas para sincronizar aún" }
+            }
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        healthConnectAvailable = refreshed.isAvailable,
+                        healthConnectGranted = refreshed.hasPermissions,
+                        healthConnectStatusText = refreshed.statusText,
+                        lastActionFeedback = finalMsg
+                    )
+                }
+                onResult(syncedCount > 0, finalMsg)
             }
         }
     }

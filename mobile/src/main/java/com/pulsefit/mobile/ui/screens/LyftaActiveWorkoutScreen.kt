@@ -1280,7 +1280,8 @@ private fun LyftaSetRow(
 }
 
 /**
- * Bloque compacto para Calentamiento y Cardio (con selector rápido Bici / Elíptica / Remo C2 / Esquí en cardio final).
+ * Bloque compacto para Calentamiento y Cardio (con selector rápido Bici / Elíptica / Remo C2 / Esquí / Cinta en cardio final,
+ * y controles de minutos, velocidad km/h e inclinación % cuando se elige Cinta).
  */
 @Composable
 private fun LyftaCardioWarmupBody(
@@ -1291,7 +1292,24 @@ private fun LyftaCardioWarmupBody(
     onSelectCardioMachine: (Long) -> Unit,
     onComplete: (Int) -> Unit
 ) {
-    var secondsLeft by rememberSaveable(targetMinutes, isFinalCardio) { mutableIntStateOf(targetMinutes * 60) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cardioPrefs = remember { context.getSharedPreferences("pulsefit_profile_prefs", android.content.Context.MODE_PRIVATE) }
+    val isTreadmill = exerciseId == 119L
+
+    var treadmillMinutes by rememberSaveable {
+        mutableIntStateOf(cardioPrefs.getInt("treadmill_minutes", targetMinutes.coerceAtLeast(15)))
+    }
+    var treadmillSpeedKmh by rememberSaveable {
+        mutableStateOf(cardioPrefs.getFloat("treadmill_speed_kmh", 4.5f))
+    }
+    var treadmillInclinePct by rememberSaveable {
+        mutableIntStateOf(cardioPrefs.getInt("treadmill_incline_pct", 6))
+    }
+
+    val effectiveTargetMinutes = if (isTreadmill && isFinalCardio) treadmillMinutes else targetMinutes
+    var secondsLeft by rememberSaveable(effectiveTargetMinutes, isFinalCardio, isTreadmill) {
+        mutableIntStateOf(effectiveTargetMinutes * 60)
+    }
     var running by rememberSaveable(isFinalCardio) { mutableStateOf(false) }
 
     LaunchedEffect(running) {
@@ -1310,7 +1328,8 @@ private fun LyftaCardioWarmupBody(
         120L to "🚴 Bici",
         117L to "🏃 Elíptica",
         122L to "🚣 Remo C2",
-        137L to "⛷️ Esquí"
+        137L to "⛷️ Esquí",
+        119L to "🚶 Cinta"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1341,6 +1360,193 @@ private fun LyftaCardioWarmupBody(
             }
         }
 
+        // Panel específico para Cinta Inclinada (minutos, velocidad km/h e inclinación %)
+        if (isFinalCardio && isTreadmill) {
+            Surface(
+                color = LyftaColors.CardElevated,
+                border = BorderStroke(1.dp, LyftaColors.Blue.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🚶 Caminata Inclinada (Cinta)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = LyftaColors.TextPrimary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(15, 20, 30).forEach { presetMin ->
+                                val active = treadmillMinutes == presetMin
+                                Surface(
+                                    color = if (active) LyftaColors.Blue else LyftaColors.InputDark,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.clickable {
+                                        treadmillMinutes = presetMin
+                                        secondsLeft = presetMin * 60
+                                        cardioPrefs.edit().putInt("treadmill_minutes", presetMin).apply()
+                                    }
+                                ) {
+                                    Text(
+                                        text = "${presetMin}m",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) Color.White else LyftaColors.TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Velocidad (km/h)
+                        Surface(
+                            color = LyftaColors.InputDark,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "−",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = LyftaColors.Blue,
+                                    modifier = Modifier
+                                        .clickable {
+                                            val next = ((treadmillSpeedKmh - 0.2f).coerceIn(2.5f, 9.0f) * 10f).toInt() / 10f
+                                            treadmillSpeedKmh = next
+                                            cardioPrefs.edit().putFloat("treadmill_speed_kmh", next).apply()
+                                        }
+                                        .padding(horizontal = 6.dp)
+                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = String.format(Locale.getDefault(), "%.1f km/h", treadmillSpeedKmh),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = LyftaColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = "Velocidad",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        color = LyftaColors.TextMuted
+                                    )
+                                }
+                                Text(
+                                    text = "+",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = LyftaColors.Blue,
+                                    modifier = Modifier
+                                        .clickable {
+                                            val next = ((treadmillSpeedKmh + 0.2f).coerceIn(2.5f, 9.0f) * 10f).toInt() / 10f
+                                            treadmillSpeedKmh = next
+                                            cardioPrefs.edit().putFloat("treadmill_speed_kmh", next).apply()
+                                        }
+                                        .padding(horizontal = 6.dp)
+                                )
+                            }
+                        }
+
+                        // Inclinación (%)
+                        Surface(
+                            color = LyftaColors.InputDark,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "−",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = LyftaColors.Amber,
+                                    modifier = Modifier
+                                        .clickable {
+                                            val next = (treadmillInclinePct - 1).coerceIn(0, 15)
+                                            treadmillInclinePct = next
+                                            cardioPrefs.edit().putInt("treadmill_incline_pct", next).apply()
+                                        }
+                                        .padding(horizontal = 6.dp)
+                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "${treadmillInclinePct}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = LyftaColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = "Inclinación",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        color = LyftaColors.TextMuted
+                                    )
+                                }
+                                Text(
+                                    text = "+",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = LyftaColors.Amber,
+                                    modifier = Modifier
+                                        .clickable {
+                                            val next = (treadmillInclinePct + 1).coerceIn(0, 15)
+                                            treadmillInclinePct = next
+                                            cardioPrefs.edit().putInt("treadmill_incline_pct", next).apply()
+                                        }
+                                        .padding(horizontal = 6.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    val reached12330 = treadmillMinutes >= 30 && treadmillSpeedKmh >= 4.75f && treadmillInclinePct >= 12
+                    Surface(
+                        color = if (reached12330) LyftaColors.GreenSoft else LyftaColors.BlueSoft,
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (reached12330) {
+                                "🏆 ¡Objetivo 12-3-30 alcanzado! (30 min • 4,8 km/h • 12% sin agarrarte)"
+                            } else {
+                                "🎯 Meta final (Método 12-3-30): 30 min • 4,8 km/h • 12% inclinación sin agarrarte a las barras"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (reached12330) LyftaColors.Green else LyftaColors.Blue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1352,7 +1558,11 @@ private fun LyftaCardioWarmupBody(
         ) {
             Column {
                 Text(
-                    text = "Tiempo objetivo: $targetMinutes min",
+                    text = if (isTreadmill && isFinalCardio) {
+                        "$effectiveTargetMinutes min • ${String.format(Locale.getDefault(), "%.1f", treadmillSpeedKmh)} km/h • ${treadmillInclinePct}%"
+                    } else {
+                        "Tiempo objetivo: $effectiveTargetMinutes min"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = LyftaColors.TextSecondary
                 )
@@ -1407,7 +1617,7 @@ private fun LyftaCardioWarmupBody(
                 Button(
                     onClick = {
                         running = false
-                        onComplete(targetMinutes)
+                        onComplete(effectiveTargetMinutes)
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isCompleted) LyftaColors.GreenSoft else LyftaColors.Green,

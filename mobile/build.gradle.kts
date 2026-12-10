@@ -14,8 +14,8 @@ android {
         applicationId = "com.pulsefit"
         minSdk = 28
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.1.0"
+        versionCode = 13
+        versionName = "1.2.0"
 
         // Inject Gemini API Key from local.properties or environment variable
         val geminiApiKey = project.findProperty("GEMINI_API_KEY") as? String ?: ""
@@ -68,6 +68,9 @@ dependencies {
 
     // WorkManager (Periodic BodyMetrics Reminders & Google Drive DB Backup)
     implementation(libs.androidx.work.runtime.ktx)
+
+    // Android Health Connect (sincronización automática con Samsung Health)
+    implementation(libs.androidx.health.connect.client)
 
     // Lottie Compose for Exercise Technique Animations
     implementation(libs.lottie.compose)

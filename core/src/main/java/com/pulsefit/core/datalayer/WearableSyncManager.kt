@@ -191,16 +191,33 @@ class WearableSyncManager(context: Context) {
     }
 
     /**
-     * Envía una señal al reloj Wear OS para cerrar automáticamente WearMainActivity,
-     * apagar el sensor cardíaco y liberar la pantalla al finalizar o descartar una sesión.
+     * Envía una señal redundante (MessageClient + DataItem) al reloj Wear OS para cerrar automáticamente
+     * WearMainActivity, apagar el sensor cardíaco y liberar la pantalla al finalizar o descartar una sesión.
      */
     suspend fun closeWatchApp() = withContext(Dispatchers.IO) {
-        withTimeoutOrNull(4000L) {
+        withTimeoutOrNull(5000L) {
+            val nowTs = System.currentTimeMillis()
+            // Canal 1: DataItem persistente (se entrega incluso si hubo un microcorte Bluetooth)
+            runCatching {
+                val request = PutDataMapRequest.create(DataLayerPaths.CLOSE_WATCH_APP_PATH).apply {
+                    dataMap.putLong("close_ts", nowTs)
+                }.asPutDataRequest().setUrgent()
+                dataClient.putDataItem(request).await()
+            }
+            // Canal 2: Mensaje directo inmediato (con reintento breve por fiabilidad)
             runCatching {
                 val nodeIds = getAllReachableNodeIds()
-                val bytes = "CLOSE".encodeToByteArray()
+                val bytes = nowTs.toString().encodeToByteArray()
                 nodeIds.forEach { nodeId ->
-                    messageClient.sendMessage(nodeId, DataLayerPaths.CLOSE_WATCH_APP_PATH, bytes).await()
+                    runCatching {
+                        messageClient.sendMessage(nodeId, DataLayerPaths.CLOSE_WATCH_APP_PATH, bytes).await()
+                    }
+                }
+                kotlinx.coroutines.delay(350L)
+                nodeIds.forEach { nodeId ->
+                    runCatching {
+                        messageClient.sendMessage(nodeId, DataLayerPaths.CLOSE_WATCH_APP_PATH, bytes).await()
+                    }
                 }
             }
         }

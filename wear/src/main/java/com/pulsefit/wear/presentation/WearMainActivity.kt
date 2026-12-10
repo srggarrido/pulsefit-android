@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
@@ -79,17 +80,53 @@ import kotlinx.serialization.json.Json
 
 class WearMainActivity : ComponentActivity() {
 
+    companion object {
+        @Volatile
+        private var currentActivityRef: java.lang.ref.WeakReference<WearMainActivity>? = null
+
+        fun finishIfRunning() {
+            val act = currentActivityRef?.get() ?: return
+            act.runOnUiThread {
+                runCatching {
+                    act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    act.releaseWatchWakeLock()
+                    act.finishAndRemoveTask()
+                }
+            }
+        }
+    }
+
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        currentActivityRef = java.lang.ref.WeakReference(this)
+
+        // Observador a nivel de Activity (funciona incluso en modo ambiente / pantalla atenuada)
+        val createdAtCloseSignal = WearWorkoutStateHolder.closeWatchRequest.value
+        lifecycleScope.launch {
+            WearWorkoutStateHolder.closeWatchRequest.collectLatest { signal ->
+                if (signal > createdAtCloseSignal) {
+                    finishIfRunning()
+                }
+            }
+        }
+        lifecycleScope.launch {
+            var sawActivePhase = false
+            WearWorkoutStateHolder.workoutState.collectLatest { state ->
+                if (state.phase != IntervalPhase.FINISHED) {
+                    sawActivePhase = true
+                } else if (sawActivePhase) {
+                    finishIfRunning()
+                }
+            }
+        }
 
         setContent {
             MaterialTheme {
                 WearWorkoutApp(
                     onCloseApp = {
-                        releaseWatchWakeLock()
-                        finishAndRemoveTask()
+                        finishIfRunning()
                     }
                 )
             }
@@ -124,6 +161,9 @@ class WearMainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (currentActivityRef?.get() === this) {
+            currentActivityRef = null
+        }
         super.onDestroy()
         releaseWatchWakeLock()
     }

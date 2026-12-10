@@ -5,12 +5,18 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Permisos de Android Health Connect (sincroniza automáticamente con Samsung Health) -->
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
 
-    <!-- Visibilidad de paquetes en Android 11+ (API 30-34+) para detectar y lanzar Spotify e iVoox -->
+    <!-- Visibilidad de paquetes en Android 11+ (API 30-34+) para detectar y lanzar Spotify, iVoox y Health Connect -->
     <queries>
         <package android:name="com.spotify.music" />
         <package android:name="com.spotify.lite" />
         <package android:name="com.ivoox.app" />
+        <package android:name="com.google.android.apps.healthdata" />
+        <package android:name="com.sec.android.app.shealth" />
     </queries>
 
     <application
@@ -32,7 +38,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Requerido por Android Health Connect para mostrar la política/uso de permisos -->
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
         </activity>
+
+        <!-- Alias requerido en Android 14+ (API 34+) para Health Connect -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <receiver
             android:name=".widget.PulseFitMotivationWidgetProvider"

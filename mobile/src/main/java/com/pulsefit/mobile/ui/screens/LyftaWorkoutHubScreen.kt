@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Visibility
+import com.pulsefit.core.data.local.entity.RoutineExerciseWithDetails
 import com.pulsefit.mobile.LocalManualOrientationController
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +97,14 @@ fun LyftaWorkoutHubScreen(
     var showHubSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var showCycleChecklist by rememberSaveable { mutableStateOf(false) }
     var hubUrlInput by rememberSaveable { mutableStateOf(viewModel.getWebHubUrl()) }
+    var previewPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var previewPlanTitle by rememberSaveable { mutableStateOf("") }
+    var previewExercises by remember { mutableStateOf<List<RoutineExerciseWithDetails>>(emptyList()) }
+
+    LaunchedEffect(previewPlanId) {
+        val pid = previewPlanId
+        previewExercises = if (pid != null) viewModel.loadPlanPreviewExercises(pid) else emptyList()
+    }
 
     // Agrupar todas las rutinas por prefijo de programa para cambiar entre ellas fácilmente
     val programGroups = remember(state.savedWorkoutPlans) {
@@ -130,6 +141,20 @@ fun LyftaWorkoutHubScreen(
     val totalSessions = state.totalPlannedSessionsInCycle.coerceAtLeast(18)
     val completedCount = state.completedSessionsCount.coerceAtMost(totalSessions)
     val progressFraction = (completedCount.toFloat() / totalSessions.toFloat()).coerceIn(0f, 1f)
+
+    if (previewPlanId != null) {
+        val pid = previewPlanId!!
+        LyftaPlanPreviewDialog(
+            title = previewPlanTitle,
+            exercises = previewExercises,
+            onDismiss = { previewPlanId = null },
+            onStartWorkout = {
+                previewPlanId = null
+                viewModel.selectPlanAndStartWorkout(pid)
+                onStartWorkout()
+            }
+        )
+    }
 
     if (showAudioDialog) {
         LyftaAudioControlDialog(
@@ -579,8 +604,13 @@ fun LyftaWorkoutHubScreen(
             }
 
             // Tarjetas limpias estilo Lyfta para cada día del programa seleccionado
+            val hasActiveInCore = corePlans.any { it.id == state.activePlanId }
             itemsIndexed(corePlans) { idx, plan ->
-                val isRecommendedNext = (completedCount % corePlans.size.coerceAtLeast(1)) == idx
+                val isRecommendedNext = if (hasActiveInCore) {
+                    plan.id == state.activePlanId
+                } else {
+                    (completedCount % corePlans.size.coerceAtLeast(1)) == idx
+                }
                 val displayTitle = plan.name.substringAfter(" • ").ifBlank { plan.name }
                 val isSupersetPlan = plan.name.contains("Superserie", ignoreCase = true) ||
                     plan.name.contains("Circuito", ignoreCase = true) ||
@@ -600,6 +630,10 @@ fun LyftaWorkoutHubScreen(
                         else -> LyftaColors.TextMuted
                     },
                     isHighlighted = isRecommendedNext,
+                    onPreviewClick = {
+                        previewPlanTitle = displayTitle
+                        previewPlanId = plan.id
+                    },
                     onStartClick = {
                         viewModel.selectPlanAndStartWorkout(plan.id)
                         onStartWorkout()
@@ -610,13 +644,18 @@ fun LyftaWorkoutHubScreen(
             // Tarjeta Día 4 Opcional (claramente separada para poder saltarla sin alterar el plan)
             if (optionalPlan != null) {
                 item {
+                    val optTitle = optionalPlan.name.substringAfter(" • ").ifBlank { optionalPlan.name }
                     LyftaRoutineCard(
-                        title = optionalPlan.name.substringAfter(" • ").ifBlank { optionalPlan.name },
+                        title = optTitle,
                         subtitle = optionalPlan.goal,
                         badgeText = "OPCIONAL • FINDE",
                         badgeColor = LyftaColors.Amber,
                         isHighlighted = false,
                         accentBorderColor = LyftaColors.Amber.copy(alpha = 0.5f),
+                        onPreviewClick = {
+                            previewPlanTitle = optTitle
+                            previewPlanId = optionalPlan.id
+                        },
                         onStartClick = {
                             viewModel.selectPlanAndStartWorkout(optionalPlan.id)
                             onStartWorkout()
@@ -734,6 +773,7 @@ private fun LyftaRoutineCard(
     badgeColor: Color,
     isHighlighted: Boolean,
     accentBorderColor: Color? = null,
+    onPreviewClick: () -> Unit,
     onStartClick: () -> Unit
 ) {
     Surface(
@@ -743,7 +783,9 @@ private fun LyftaRoutineCard(
             color = accentBorderColor ?: if (isHighlighted) LyftaColors.Blue else LyftaColors.BorderSubtle
         ),
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onPreviewClick() }
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -784,31 +826,178 @@ private fun LyftaRoutineCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Button(
-                onClick = onStartClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isHighlighted) LyftaColors.Blue else LyftaColors.CardElevated,
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Iniciar Entrenamiento",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                OutlinedButton(
+                    onClick = onPreviewClick,
+                    border = BorderStroke(1.dp, LyftaColors.BorderBright),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = "Ojear ejercicios",
+                        tint = LyftaColors.TextSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Ver",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = LyftaColors.TextPrimary
+                    )
+                }
+
+                Button(
+                    onClick = onStartClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isHighlighted) LyftaColors.Blue else LyftaColors.CardElevated,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Iniciar Entrenamiento",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * Vista previa de solo lectura de los ejercicios de un día: permite ojear toda la sesión
+ * SIN iniciar cronómetro, SIN crear registro y SIN abrir la app del reloj.
+ */
+@Composable
+private fun LyftaPlanPreviewDialog(
+    title: String,
+    exercises: List<RoutineExerciseWithDetails>,
+    onDismiss: () -> Unit,
+    onStartWorkout: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LyftaColors.CardDark,
+        titleContentColor = LyftaColors.TextPrimary,
+        textContentColor = LyftaColors.TextSecondary,
+        title = {
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
+                    color = LyftaColors.TextPrimary
+                )
+                Text(
+                    text = "Vista previa • No inicia sesión ni reloj",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LyftaColors.Green
+                )
+            }
+        },
+        text = {
+            if (exercises.isEmpty()) {
+                Text(
+                    text = "Cargando ejercicios...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LyftaColors.TextMuted
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(exercises) { idx, detail ->
+                        val ex = detail.exercise
+                        val r = detail.routineExercise
+                        val isCardio = r.modality == "CARDIO" || (ex?.id in ActiveWorkoutViewModel.CARDIO_EXERCISE_IDS)
+                        val metaLabel = if (isCardio) {
+                            val mins = (r.durationSec / 60).takeIf { it > 0 } ?: if (ex?.id == 127L) 5 else 15
+                            "$mins min continuos"
+                        } else {
+                            "${r.sets} × ${r.targetRepsDisplay.ifBlank { "${r.reps}" }}"
+                        }
+                        Surface(
+                            color = LyftaColors.CardElevated,
+                            border = BorderStroke(1.dp, LyftaColors.BorderSubtle),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = if (r.supersetGroup.isNotBlank()) LyftaColors.AmberSoft else LyftaColors.BlueSoft,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = r.supersetGroup.ifBlank { "${idx + 1}" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (r.supersetGroup.isNotBlank()) LyftaColors.Gold else LyftaColors.Blue,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ex?.name ?: "Ejercicio #${r.exerciseId}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = LyftaColors.TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = metaLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LyftaColors.TextMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onStartWorkout,
+                colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Blue),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Iniciar ahora", fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = LyftaColors.TextMuted)
+            }
+        }
+    )
 }
 
 /**
@@ -943,14 +1132,14 @@ fun LyftaWebHubDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Si tienes un servidor Hub Web propio, introduce su dirección para sincronizar rutinas:",
+                    text = "Sincroniza tus rutinas y superseries desde un servidor Hub Web personal (opcional):",
                     style = MaterialTheme.typography.bodySmall,
                     color = LyftaColors.TextSecondary
                 )
                 OutlinedTextField(
                     value = initialUrl,
                     onValueChange = onUrlChange,
-                    label = { Text("URL del Servidor (ej. http://tu-servidor:8085)") },
+                    label = { Text("URL del Servidor") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

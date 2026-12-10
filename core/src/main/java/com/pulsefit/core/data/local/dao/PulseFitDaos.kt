@@ -128,6 +128,12 @@ interface WorkoutLogDao {
 
     @Query("DELETE FROM set_logs")
     suspend fun deleteAllSetLogs()
+
+    @Query("UPDATE workout_logs SET planId = :newPlanId WHERE planId = :oldPlanId")
+    suspend fun reassignLogsPlanId(oldPlanId: Long, newPlanId: Long)
+
+    @Query("UPDATE set_logs SET exerciseId = :newExerciseId WHERE workoutLogId = :workoutLogId AND exerciseId = :oldExerciseId")
+    suspend fun updateSetExerciseIdForWorkout(workoutLogId: Long, oldExerciseId: Long, newExerciseId: Long)
 }
 
 @Dao

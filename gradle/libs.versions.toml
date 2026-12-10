@@ -19,6 +19,7 @@ kotlinxSerialization = "1.7.3"
 guava = "33.3.1-android"
 concurrentFutures = "1.2.0"
 coil = "2.7.0"
+healthConnect = "1.1.0-alpha11"
 
 [libraries]
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
@@ -59,6 +60,7 @@ androidx-wear-compose-material = { group = "androidx.wear.compose", name = "comp
 androidx-wear-compose-foundation = { group = "androidx.wear.compose", name = "compose-foundation", version.ref = "wearCompose" }
 androidx-wear-compose-navigation = { group = "androidx.wear.compose", name = "compose-navigation", version.ref = "wearCompose" }
 androidx-health-services-client = { group = "androidx.health", name = "health-services-client", version.ref = "wearHealthServices" }
+androidx-health-connect-client = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 androidx-concurrent-futures-ktx = { group = "androidx.concurrent", name = "concurrent-futures-ktx", version.ref = "concurrentFutures" }
 
