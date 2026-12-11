@@ -2,6 +2,13 @@
 
 Aplicación nativa de entrenamiento inteligente para **Android** (`mobile`) y **Wear OS** (`wear`) diseñada en Jetpack Compose con estética oscura de alto contraste, GPS de superseries/circuitos, 137 ejercicios con animaciones 3D, seguimiento de récords personales (PR), widget motivacional de escritorio y sincronización en tiempo real con reloj Wear OS.
 
+## 📲 Descarga directa del instalador (siempre última versión)
+
+- 👉 **[Descargar PulseFit para Móvil Android (`PulseFit-mobile.apk`)](https://github.com/srggarrido/pulsefit-android/releases/latest/download/PulseFit-mobile.apk)**
+- ⌚ **[Descargar PulseFit para Reloj Wear OS (`PulseFit-wear.apk`)](https://github.com/srggarrido/pulsefit-android/releases/latest/download/PulseFit-wear.apk)**
+
+*(Al tocar el enlace desde tu móvil Android se descarga directamente el instalador `.apk`; solo tienes que abrirlo y pulsar **Instalar / Actualizar**. Estos enlaces apuntan siempre a la última versión publicada.)*
+
 > **Privacidad e inicio limpio:** Esta versión comienza completamente desde cero (sin métricas personales precargadas, sin historial previo y sin claves ni direcciones de servidor privadas). Todos tus datos se guardan en local (SQLite Room) en tu propio dispositivo.
 
 ## Características principales
