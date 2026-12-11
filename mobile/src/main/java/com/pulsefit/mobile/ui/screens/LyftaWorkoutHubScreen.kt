@@ -78,7 +78,7 @@ import java.util.Locale
 /**
  * Pantalla Principal "Entrenar" inspirada en Lyfta:
  * Limpia, directa al grano, sin scroll innecesario ni cajas redundantes.
- * - Cabecera compacta con pulso del reloj (Wear OS), acceso rápido a Spotify/iVoox y Hub Web.
+ * - Cabecera compacta con pulso del reloj (Wear OS), rotación manual y acceso rápido a Spotify/iVoox.
  * - Banner de reanudación si hay una sesión en curso.
  * - Progreso del mesociclo (18 sesiones con ticks verdes expandibles).
  * - Selector rápido de programa (Full Body, Superseries, Circuito, TRX o Hub Web).
@@ -94,9 +94,7 @@ fun LyftaWorkoutHubScreen(
 ) {
     var showAudioDialog by rememberSaveable { mutableStateOf(false) }
     var showTabataDialog by rememberSaveable { mutableStateOf(false) }
-    var showHubSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var showCycleChecklist by rememberSaveable { mutableStateOf(false) }
-    var hubUrlInput by rememberSaveable { mutableStateOf(viewModel.getWebHubUrl()) }
     var previewPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var previewPlanTitle by rememberSaveable { mutableStateOf("") }
     var previewExercises by remember { mutableStateOf<List<RoutineExerciseWithDetails>>(emptyList()) }
@@ -161,19 +159,6 @@ fun LyftaWorkoutHubScreen(
             state = state,
             viewModel = viewModel,
             onDismiss = { showAudioDialog = false }
-        )
-    }
-
-    if (showHubSettingsDialog) {
-        LyftaWebHubDialog(
-            initialUrl = hubUrlInput,
-            onUrlChange = { hubUrlInput = it },
-            onSync = {
-                viewModel.setWebHubUrl(hubUrlInput)
-                showHubSettingsDialog = false
-                viewModel.syncWithWebHub()
-            },
-            onDismiss = { showHubSettingsDialog = false }
         )
     }
 
@@ -285,28 +270,6 @@ fun LyftaWorkoutHubScreen(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = "Spotify / iVoox",
                             tint = LyftaColors.SpotifyGreen,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                // Sincronizar Hub Web
-                Surface(
-                    color = LyftaColors.CardElevated,
-                    border = BorderStroke(1.dp, LyftaColors.BorderSubtle),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clickable {
-                            hubUrlInput = viewModel.getWebHubUrl()
-                            showHubSettingsDialog = true
-                        }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Sincronizar Hub Web",
-                            tint = LyftaColors.Blue,
                             modifier = Modifier.size(18.dp)
                         )
                     }

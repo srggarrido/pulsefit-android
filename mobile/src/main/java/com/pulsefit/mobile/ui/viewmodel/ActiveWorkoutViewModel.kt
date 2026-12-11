@@ -756,6 +756,17 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 )
             }
 
+            // Actualizar nombre/guía de Hip Thrust (#51) a Mancuerna / Máquina sin tocar series ni rutinas existentes
+            if (!profilePrefs.getBoolean("update_hip_thrust_name_v131", false)) {
+                database.exerciseDao().updateExerciseMetadata(
+                    id = 51L,
+                    name = "Hip Thrust (Mancuerna / Máquina)",
+                    muscleGroup = "Glúteo Mayor • Mancuerna / Máquina",
+                    description = "Apoya las escápulas en el banco con una mancuerna sobre la cadera (usa esterilla doblada si lo prefieres) o en máquina de Hip Thrust; extiende la pelvis apretando el glúteo 1s arriba."
+                )
+                profilePrefs.edit().putBoolean("update_hip_thrust_name_v131", true).apply()
+            }
+
             val allExercises = database.exerciseDao().getAllExercises()
             val cardioCatalog = allExercises.filter {
                 it.defaultModality == WorkoutModality.CARDIO.name
@@ -1164,6 +1175,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         val CARDIO_EXERCISE_IDS = setOf(117L, 118L, 119L, 120L, 121L, 122L, 123L, 124L, 127L, 137L)
         val FINAL_CARDIO_OPTION_IDS = listOf(120L, 117L, 122L, 137L, 119L) // Bici, Elíptica, Remo Concept2, Esquí, Cinta Inclinada
         val BILATERAL_DUMBBELL_IDS = setOf(1L, 4L, 8L, 9L, 20L, 43L, 48L, 50L, 55L, 57L, 59L, 62L, 63L, 67L, 71L, 72L, 82L, 98L, 109L)
+        // Ejercicios unilaterales con 1 mancuerna donde el usuario anota reps por brazo/lado (×2 volumen total real)
+        val UNILATERAL_PER_SIDE_IDS = setOf(19L, 75L, 85L)
         val ISOLATION_EXERCISE_IDS = setOf(59L, 60L, 62L, 63L, 65L, 71L, 72L, 75L, 76L, 78L, 82L, 83L, 85L, 53L)
         val PLANK_EXERCISE_IDS = setOf(87L, 88L)
         // Abdominales sin carga externa y todos los estiramientos/movilidad (excluye poleas #90 Crunch Polea y #95 Pallof Polea)
@@ -1203,7 +1216,14 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 combined.contains("bird-dog", ignoreCase = true)
         }
 
+        fun isUnilateralPerSideExercise(exerciseId: Long, exerciseName: String = ""): Boolean {
+            return exerciseId in UNILATERAL_PER_SIDE_IDS ||
+                (exerciseName.contains("unilateral", ignoreCase = true) && !exerciseName.contains("pierna", ignoreCase = true)) ||
+                exerciseName.contains("serrucho", ignoreCase = true)
+        }
+
         fun volumeMultiplierForExercise(exerciseId: Long, exerciseName: String = ""): Float {
+            if (isUnilateralPerSideExercise(exerciseId, exerciseName)) return 2f
             val isBilateral = exerciseId in BILATERAL_DUMBBELL_IDS ||
                 (exerciseName.contains("mancuernas", ignoreCase = true) &&
                     !exerciseName.contains("barra", ignoreCase = true) &&

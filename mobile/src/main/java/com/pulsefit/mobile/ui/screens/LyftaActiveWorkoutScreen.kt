@@ -920,12 +920,17 @@ private fun LyftaExerciseCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val isBilateralDb = !isBodyweightNoWeight &&
+                        val isUnilateralSide = !isBodyweightNoWeight &&
+                            ActiveWorkoutViewModel.isUnilateralPerSideExercise(item.exercise.id, item.exercise.name)
+                        val isBilateralDb = !isBodyweightNoWeight && !isUnilateralSide &&
                             ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
+                        val isCalves = item.exercise.id == 53L
                         Text(
                             text = when {
                                 isPlankExercise -> "${item.exercise.muscleGroup} • Tábata automático móvil + reloj"
                                 isBodyweightNoWeight -> "${item.exercise.muscleGroup} • peso corporal (sin carga)"
+                                isCalves -> "${item.exercise.muscleGroup} • por pierna (escalón sin peso o máquina)"
+                                isUnilateralSide -> "${item.exercise.muscleGroup} • por lado (×2 vol.)"
                                 isBilateralDb -> "${item.exercise.muscleGroup} • peso por mancuerna (×2 vol.)"
                                 else -> item.exercise.muscleGroup
                             },
@@ -1114,12 +1119,18 @@ private fun LyftaExerciseCard(
                             modifier = Modifier.weight(1f)
                         )
                         if (!isBodyweightNoWeight) {
-                            val isBilateralDumbbellHeader = ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
+                            val isUnilateralHdr = ActiveWorkoutViewModel.isUnilateralPerSideExercise(item.exercise.id, item.exercise.name)
+                            val isBilateralDumbbellHeader = !isUnilateralHdr &&
+                                ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
                             Text(
-                                text = if (isBilateralDumbbellHeader) "KG/MANC" else "KG",
+                                text = when {
+                                    isUnilateralHdr -> "KG/LADO"
+                                    isBilateralDumbbellHeader -> "KG/MANC"
+                                    else -> "KG"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isBilateralDumbbellHeader) LyftaColors.Blue else LyftaColors.TextMuted,
+                                color = if (isBilateralDumbbellHeader || isUnilateralHdr) LyftaColors.Blue else LyftaColors.TextMuted,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.width(72.dp)
                             )

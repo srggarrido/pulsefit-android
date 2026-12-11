@@ -693,7 +693,8 @@ fun LyftaHistoryScreen(
                                                     val groupedByEx = setsForLog.groupBy { it.exerciseId }
                                                     groupedByEx.entries.forEach { (exId, exSets) ->
                                                         val exName = exerciseNameMap[exId] ?: "Ejercicio"
-                                                        val isBilateral = ActiveWorkoutViewModel.volumeMultiplierForExercise(exId, exName) > 1f
+                                                        val isUnilateral = ActiveWorkoutViewModel.isUnilateralPerSideExercise(exId, exName)
+                                                        val isBilateral = !isUnilateral && ActiveWorkoutViewModel.volumeMultiplierForExercise(exId, exName) > 1f
                                                         val bestSet = exSets.maxByOrNull { it.weightKg * it.repsCompleted }
                                                         Row(
                                                             modifier = Modifier.fillMaxWidth(),
@@ -710,7 +711,11 @@ fun LyftaHistoryScreen(
                                                             )
                                                             if (bestSet != null && bestSet.weightKg > 0f) {
                                                                 val wStr = formatWeightClean(bestSet.weightKg)
-                                                                val unitSuffix = if (isBilateral) "kg/m" else "kg"
+                                                                val unitSuffix = when {
+                                                                    isUnilateral -> "kg/lado"
+                                                                    isBilateral -> "kg/m"
+                                                                    else -> "kg"
+                                                                }
                                                                 Text(
                                                                     text = "Mejor: ${wStr}$unitSuffix × ${bestSet.repsCompleted}",
                                                                     style = MaterialTheme.typography.labelSmall,

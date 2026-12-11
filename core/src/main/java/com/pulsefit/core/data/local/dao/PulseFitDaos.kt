@@ -36,6 +36,9 @@ interface ExerciseDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExercise(exercise: ExerciseEntity): Long
+
+    @Query("UPDATE exercises SET name = :name, muscleGroup = :muscleGroup, description = :description WHERE id = :id")
+    suspend fun updateExerciseMetadata(id: Long, name: String, muscleGroup: String, description: String)
 }
 
 @Dao
