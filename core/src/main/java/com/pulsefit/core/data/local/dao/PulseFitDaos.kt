@@ -126,6 +126,9 @@ interface WorkoutLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSetLogs(setLogs: List<SetLogEntity>)
 
+    @Query("DELETE FROM set_logs WHERE workoutLogId = :workoutLogId")
+    suspend fun deleteSetsForWorkout(workoutLogId: Long)
+
     @Query("DELETE FROM set_logs")
     suspend fun deleteAllSetLogs()
 

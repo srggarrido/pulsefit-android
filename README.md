@@ -6,9 +6,13 @@ Aplicación nativa de entrenamiento inteligente para **Android** (`mobile`) y **
 
 ## Características principales
 
-- **App Móvil Android (`mobile` — v1.2.0):**
+- **App Móvil Android (`mobile` — v1.3.0):**
   - Navegación en 4 pestañas: **Entrenar**, **Historial y Récords (PR)**, **137 Ejercicios (GIF 3D + YouTube)** y **Perfil**.
-  - **Samsung Health (Android Health Connect — `v1.2.0`):** vincula tu cuenta con 1 toque desde **Perfil** para sincronizar automáticamente entrenamientos, calorías y pulso con Samsung Health.
+  - **Cronómetro blindado contra salidas accidentales (`v1.3.0`):** persiste la hora de inicio, día activo y series marcadas; el botón Atrás minimiza sin perder progreso ni reiniciar el reloj.
+  - **Tábata automático para Planchas + Superserie/Triserie de Core (`v1.3.0`):** se activa solo en móvil y reloj Wear OS al llegar a **Plancha RKC** o **Plancha Lateral** (con 10s para cambio de lado), marca cada ronda `✓` automáticamente y soporta **Superserie `S1→S2`** en Día 3 (Dead Bug + Plancha Lateral) y **Triserie `S1→S2→S3`** en Día 4 (Dead Bug + Plancha RKC + Plancha Lateral).
+  - **Sin columna de pesos en abdominales de peso corporal ni estiramientos (`v1.3.0`):** oculta `KG` y muestra `SEG`/`REPS` en planchas, Dead Bug y estiramientos (conservando `KG` en poleas).
+  - **Eliminar sesiones del historial (`v1.3.0`):** botón **`🗑️`** a la izquierda de cada tarjeta (lejos de la flecha desplegable) con confirmación para limpiar sesiones accidentales de SQLite y Health Connect.
+  - **Samsung Health 100 % automático (`v1.3.0`):** envía sesiones como **`EXERCISE_TYPE_WEIGHTLIFTING`** (icono propio de pesas) mediante sincronización inmediata + `HealthConnectSyncWorker` en segundo plano.
   - **Vista previa sin iniciar (`v1.2.0`):** toca cualquier día o el botón **`👁️ Ver`** para ojear todos sus ejercicios sin arrancar cronómetro ni abrir el reloj.
   - **Cardio final en 5 máquinas (`v1.2.0`):** **Bici, Elíptica, Remo Concept2, Esquí Concept2 o Cinta Inclinada** (con controles de tiempo `15/20/30m`, velocidad `km/h`, inclinación `%` y meta **Método 12-3-30**).
   - **Rutina Full Body 3D equilibrada + Core en los 3 días (`v1.2.0`):** las 3 cabezas del hombro repartidas (Elevaciones Laterales Día 1, Face Pull Día 2, Press Militar Día 3), piernas variadas (Goblet, Peso Muerto Rumano, Prensa + Hip Thrust) y core en 4 planos (Plancha RKC + Pallof, Crunch en polea, Dead Bug + Plancha Lateral).

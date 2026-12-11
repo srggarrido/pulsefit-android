@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -133,6 +134,49 @@ fun LyftaHistoryScreen(
     var selectedScope by rememberSaveable { mutableStateOf(HistoryScope.CYCLE) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Sesiones, 1 = Gráficas, 2 = Récords
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
+    var logPendingDelete by remember { mutableStateOf<WorkoutLogEntity?>(null) }
+
+    logPendingDelete?.let { pendingLog ->
+        val delDate = remember(pendingLog.id) {
+            SimpleDateFormat("EEE, d MMM yyyy • HH:mm", Locale("es", "ES")).format(Date(pendingLog.date))
+        }
+        AlertDialog(
+            onDismissRequest = { logPendingDelete = null },
+            containerColor = LyftaColors.CardDark,
+            title = {
+                Text(
+                    text = "¿Eliminar esta sesión?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = LyftaColors.TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Se eliminará permanentemente del historial ($delDate • ${formatDurationHm(pendingLog.totalDuration)}) y de las gráficas.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LyftaColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val idToDel = pendingLog.id
+                        logPendingDelete = null
+                        viewModel.deleteWorkoutLog(idToDel)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Red)
+                ) {
+                    Text("Eliminar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { logPendingDelete = null }) {
+                    Text("Cancelar", color = LyftaColors.TextMuted)
+                }
+            }
+        )
+    }
 
     if (showResetDialog) {
         AlertDialog(
@@ -529,12 +573,20 @@ fun LyftaHistoryScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
                                         if (!isExpanded) {
-                                            // Vista compacta de 1 línea: fecha, día, duración, volumen + chevron
+                                            // Vista compacta de 1 línea: eliminar a la izquierda del todo (lejos de la flecha), fecha, día, duración, volumen + chevron
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = "Eliminar sesión",
+                                                    tint = LyftaColors.Red.copy(alpha = 0.8f),
+                                                    modifier = Modifier
+                                                        .size(18.dp)
+                                                        .clickable { logPendingDelete = log }
+                                                )
                                                 Text(
                                                     text = shortDateFormat.format(Date(log.date)),
                                                     style = MaterialTheme.typography.labelMedium,
@@ -667,6 +719,37 @@ fun LyftaHistoryScreen(
                                                                 )
                                                             }
                                                         }
+                                                    }
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.Start
+                                            ) {
+                                                Surface(
+                                                    color = LyftaColors.RedSoft,
+                                                    shape = RoundedCornerShape(7.dp),
+                                                    modifier = Modifier.clickable { logPendingDelete = log }
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Delete,
+                                                            contentDescription = "Eliminar sesión",
+                                                            tint = LyftaColors.Red,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Text(
+                                                            text = "Eliminar sesión",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = LyftaColors.Red
+                                                        )
                                                     }
                                                 }
                                             }

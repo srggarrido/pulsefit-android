@@ -2,6 +2,7 @@ package com.pulsefit.mobile.ui.screens
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -137,17 +138,29 @@ fun LyftaActiveWorkoutScreen(
         }
     }
 
+    // El botón Atrás minimiza la sesión sin perder ni el cronómetro ni el progreso
+    BackHandler {
+        if (state.plankTabataExerciseIndex != null) {
+            viewModel.stopTabataWorkout()
+        } else {
+            onMinimizeToHub()
+        }
+    }
+
     // Modo Tábata dedicado si está activo
     val isTabataActive = state.mode == WorkoutTrainingMode.TABATA &&
         (state.isTimerRunning || state.phase in listOf(IntervalPhase.TABATA_WORK, IntervalPhase.TABATA_REST))
 
     if (isTabataActive) {
+        val isPlankInActiveWorkout = state.plankTabataExerciseIndex != null
         DedicatedTabataWorkoutScreen(
             state = state,
             viewModel = viewModel,
             onCloseOrFinish = {
                 viewModel.stopTabataWorkout()
-                onMinimizeToHub()
+                if (!isPlankInActiveWorkout) {
+                    onMinimizeToHub()
+                }
             }
         )
         return
@@ -465,6 +478,9 @@ fun LyftaActiveWorkoutScreen(
                     },
                     onSelectFinalCardioMachine = { newCardioId ->
                         viewModel.swapFinalCardioExercise(exIndex, newCardioId)
+                    },
+                    onStartPlankTabata = { workSec, restSec ->
+                        viewModel.startPlankTabataForExercise(exIndex, workSec, restSec)
                     }
                 )
             }
@@ -777,11 +793,18 @@ private fun LyftaExerciseCard(
     onToggleSetDone: (Int) -> Unit,
     onAddSet: () -> Unit,
     onCompleteCardio: (Int) -> Unit,
-    onSelectFinalCardioMachine: (Long) -> Unit
+    onSelectFinalCardioMachine: (Long) -> Unit,
+    onStartPlankTabata: (Int, Int) -> Unit
 ) {
     val hasSuperset = item.supersetGroup.isNotBlank()
     val supersetColor = if (hasSuperset) LyftaColors.supersetColor(item.supersetGroup) else LyftaColors.Blue
     val isAllDone = item.isAllCompleted
+    val isBodyweightNoWeight = ActiveWorkoutViewModel.isBodyweightNoWeightExercise(
+        item.exercise.id,
+        item.exercise.name,
+        item.exercise.muscleGroup
+    )
+    val isPlankExercise = ActiveWorkoutViewModel.isPlankTimerExercise(item.exercise.id, item.exercise.name)
 
     val borderColor = when {
         isActiveExercise -> supersetColor
@@ -897,9 +920,15 @@ private fun LyftaExerciseCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val isBilateralDb = ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
+                        val isBilateralDb = !isBodyweightNoWeight &&
+                            ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
                         Text(
-                            text = if (isBilateralDb) "${item.exercise.muscleGroup} • peso por mancuerna (×2 vol.)" else item.exercise.muscleGroup,
+                            text = when {
+                                isPlankExercise -> "${item.exercise.muscleGroup} • Tábata automático móvil + reloj"
+                                isBodyweightNoWeight -> "${item.exercise.muscleGroup} • peso corporal (sin carga)"
+                                isBilateralDb -> "${item.exercise.muscleGroup} • peso por mancuerna (×2 vol.)"
+                                else -> item.exercise.muscleGroup
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = LyftaColors.TextMuted,
                             maxLines = 1,
@@ -921,16 +950,18 @@ private fun LyftaExerciseCard(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            IconButton(
-                                onClick = onOpenPlateCalculator,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FitnessCenter,
-                                    contentDescription = "Calculadora de discos",
-                                    tint = LyftaColors.TextMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            if (!isBodyweightNoWeight) {
+                                IconButton(
+                                    onClick = onOpenPlateCalculator,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FitnessCenter,
+                                        contentDescription = "Calculadora de discos",
+                                        tint = LyftaColors.TextMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                         IconButton(
@@ -961,7 +992,89 @@ private fun LyftaExerciseCard(
                         onComplete = onCompleteCardio
                     )
                 } else {
-                    if (item.progressionHint.isNotBlank()) {
+                    if (isPlankExercise) {
+                        val defaultPlankWork = item.setsList.firstOrNull()?.repsInput?.toIntOrNull()?.takeIf { it in 10..180 }
+                            ?: if (item.exercise.id == 88L) 30 else 45
+                        val defaultPlankRest = if (item.exercise.id == 88L) 20 else 35
+                        var plankWorkSec by rememberSaveable(item.exercise.id) { mutableIntStateOf(defaultPlankWork) }
+                        val pendingRounds = item.setsList.count { !it.isCompleted }.coerceAtLeast(1)
+
+                        Surface(
+                            color = Color(0xFF2B1418),
+                            border = BorderStroke(1.dp, LyftaColors.Red.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val isSidePlankSuperset = hasSuperset &&
+                                        (item.exercise.id == 88L || item.exercise.name.contains("lateral", ignoreCase = true))
+                                    Text(
+                                        text = if (isSidePlankSuperset) {
+                                            "🔥 Tábata Superserie (Móvil + Reloj)"
+                                        } else {
+                                            "🔥 Tábata Plancha (Móvil + Reloj)"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color(0xFFFF8A80)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(top = 3.dp)
+                                    ) {
+                                        Surface(
+                                            color = LyftaColors.InputDark,
+                                            shape = RoundedCornerShape(5.dp),
+                                            modifier = Modifier.clickable {
+                                                plankWorkSec = (plankWorkSec - 5).coerceIn(15, 120)
+                                            }
+                                        ) {
+                                            Text("-5s", color = LyftaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                        Text(
+                                            text = if (isSidePlankSuperset) {
+                                                "${plankWorkSec}s/lado • 10s giro"
+                                            } else {
+                                                "${plankWorkSec}s / ${defaultPlankRest}s × $pendingRounds"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = LyftaColors.TextPrimary
+                                        )
+                                        Surface(
+                                            color = LyftaColors.InputDark,
+                                            shape = RoundedCornerShape(5.dp),
+                                            modifier = Modifier.clickable {
+                                                plankWorkSec = (plankWorkSec + 5).coerceIn(15, 120)
+                                            }
+                                        ) {
+                                            Text("+5s", color = LyftaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                }
+
+                                Button(
+                                    onClick = { onStartPlankTabata(plankWorkSec, defaultPlankRest) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Red),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text("▶ Tábata", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isBodyweightNoWeight && item.progressionHint.isNotBlank()) {
                         Surface(
                             color = if (item.progressionHint.startsWith("📈")) LyftaColors.GreenSoft else LyftaColors.BlueSoft,
                             shape = RoundedCornerShape(8.dp),
@@ -977,7 +1090,7 @@ private fun LyftaExerciseCard(
                         }
                     }
 
-                    // Cabecera de columnas estilo Lyfta
+                    // Cabecera de columnas estilo Lyfta (sin columna KG en abdominales sin peso ni estiramientos)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1000,23 +1113,25 @@ private fun LyftaExerciseCard(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
                         )
-                        val isBilateralDumbbellHeader = ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
+                        if (!isBodyweightNoWeight) {
+                            val isBilateralDumbbellHeader = ActiveWorkoutViewModel.volumeMultiplierForExercise(item.exercise.id, item.exercise.name) == 2f
+                            Text(
+                                text = if (isBilateralDumbbellHeader) "KG/MANC" else "KG",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isBilateralDumbbellHeader) LyftaColors.Blue else LyftaColors.TextMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(72.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
                         Text(
-                            text = if (isBilateralDumbbellHeader) "KG/MANC" else "KG",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isBilateralDumbbellHeader) LyftaColors.Blue else LyftaColors.TextMuted,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.width(72.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "REPS",
+                            text = if (isPlankExercise) "SEG" else "REPS",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = LyftaColors.TextMuted,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.width(60.dp)
+                            modifier = Modifier.width(if (isBodyweightNoWeight) 82.dp else 60.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -1037,15 +1152,21 @@ private fun LyftaExerciseCard(
                             LyftaSetRow(
                                 setUi = setUi,
                                 isNextTargetRow = isNextTargetRow,
+                                hideWeightColumn = isBodyweightNoWeight,
                                 accentColor = supersetColor,
                                 onCycleSetType = { onCycleSetType(setIndex) },
                                 onCopyPrevious = {
-                                    // Extrae "30kg × 10" para rellenar rápido al tocar
-                                    val regex = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*kg\\s*[×x]\\s*([0-9]+)", RegexOption.IGNORE_CASE)
-                                    val match = regex.find(setUi.previousPerformanceText)
-                                    if (match != null) {
-                                        onWeightChange(setIndex, match.groupValues[1])
-                                        onRepsChange(setIndex, match.groupValues[2])
+                                    if (isBodyweightNoWeight) {
+                                        val bwNum = Regex("([0-9]+)").find(setUi.previousPerformanceText)?.groupValues?.getOrNull(1)
+                                        if (bwNum != null) onRepsChange(setIndex, bwNum)
+                                    } else {
+                                        // Extrae "30kg × 10" para rellenar rápido al tocar
+                                        val regex = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*kg\\s*[×x]\\s*([0-9]+)", RegexOption.IGNORE_CASE)
+                                        val match = regex.find(setUi.previousPerformanceText)
+                                        if (match != null) {
+                                            onWeightChange(setIndex, match.groupValues[1])
+                                            onRepsChange(setIndex, match.groupValues[2])
+                                        }
                                     }
                                 },
                                 onWeightChange = { onWeightChange(setIndex, it) },
@@ -1095,6 +1216,7 @@ private fun LyftaExerciseCard(
 private fun LyftaSetRow(
     setUi: WorkoutSetUiState,
     isNextTargetRow: Boolean,
+    hideWeightColumn: Boolean = false,
     accentColor: Color,
     onCycleSetType: () -> Unit,
     onCopyPrevious: () -> Unit,
@@ -1171,41 +1293,43 @@ private fun LyftaSetRow(
                     .padding(horizontal = 2.dp)
             )
 
-            // Campo KG (estilo Lyfta)
-            Surface(
-                color = if (setUi.isCompleted) Color(0xFF0A221B) else LyftaColors.InputDark,
-                border = BorderStroke(
-                    1.dp,
-                    if (isNextTargetRow) accentColor.copy(alpha = 0.6f) else Color.Transparent
-                ),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .width(72.dp)
-                    .height(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    BasicTextField(
-                        value = setUi.weightInput,
-                        onValueChange = onWeightChange,
-                        textStyle = TextStyle(
-                            color = LyftaColors.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        ),
-                        cursorBrush = SolidColor(LyftaColors.Blue),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp)
-                    )
+            // Campo KG (oculto en abdominales con peso corporal y estiramientos)
+            if (!hideWeightColumn) {
+                Surface(
+                    color = if (setUi.isCompleted) Color(0xFF0A221B) else LyftaColors.InputDark,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isNextTargetRow) accentColor.copy(alpha = 0.6f) else Color.Transparent
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        BasicTextField(
+                            value = setUi.weightInput,
+                            onValueChange = onWeightChange,
+                            textStyle = TextStyle(
+                                color = LyftaColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            ),
+                            cursorBrush = SolidColor(LyftaColors.Blue),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp)
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.width(6.dp))
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
-            // Campo REPS (estilo Lyfta)
+            // Campo REPS / SEG (estilo Lyfta)
             Surface(
                 color = if (setUi.isCompleted) Color(0xFF0A221B) else LyftaColors.InputDark,
                 border = BorderStroke(
@@ -1214,7 +1338,7 @@ private fun LyftaSetRow(
                 ),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
-                    .width(60.dp)
+                    .width(if (hideWeightColumn) 82.dp else 60.dp)
                     .height(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -1825,6 +1949,11 @@ private fun LyftaFinishWorkoutDialog(
     onDismiss: () -> Unit
 ) {
     val mins = (durationSeconds / 60).coerceAtLeast(1)
+    val durationDisplay = if (mins >= 60) {
+        val h = mins / 60
+        val m = mins % 60
+        if (m == 0L) "${h}h" else "${h}h ${m}m"
+    } else "${mins}m"
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1858,7 +1987,7 @@ private fun LyftaFinishWorkoutDialog(
                         horizontalArrangement = Arrangement.SpaceAround
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${mins}m", fontWeight = FontWeight.Black, color = LyftaColors.TextPrimary)
+                            Text(durationDisplay, fontWeight = FontWeight.Black, color = LyftaColors.TextPrimary)
                             Text("Tiempo", style = MaterialTheme.typography.labelSmall, color = LyftaColors.TextMuted)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {

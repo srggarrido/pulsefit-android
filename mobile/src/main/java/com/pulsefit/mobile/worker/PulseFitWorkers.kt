@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.pulsefit.mobile.sync.DriveAutoBackupManager
+import com.pulsefit.mobile.sync.HealthConnectSyncManager
 import java.util.concurrent.TimeUnit
 
 /**
@@ -59,9 +60,6 @@ class BodyMetricsReminderWorker(
 
 /**
  * 5b) Worker diferido para respaldar la base de datos SQLite en Google Drive.
- * Se ejecuta únicamente bajo las restricciones configuradas:
- * - Red Wi-Fi no medida (NetworkType.UNMETERED)
- * - Dispositivo cargando la batería (requiresCharging = true)
  */
 class GoogleDriveBackupWorker(
     context: Context,
@@ -93,13 +91,45 @@ class GoogleDriveBackupWorker(
 }
 
 /**
+ * 5c) Worker automático para sincronizar sesiones pendientes con Samsung Health (vía Android Health Connect)
+ * incluso si el usuario cierra PulseFit nada más terminar el entrenamiento.
+ */
+class HealthConnectSyncWorker(
+    context: Context,
+    params: WorkerParameters
+) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        return runCatching {
+            val (count, msg) = HealthConnectSyncManager.syncPendingWorkoutsFromDatabase(
+                context = applicationContext,
+                forceAll = false
+            )
+            Result.success(
+                workDataOf(
+                    "synced_count" to count,
+                    "status" to msg
+                )
+            )
+        }.getOrElse {
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
+    }
+
+    companion object {
+        const val UNIQUE_PERIODIC_WORK_NAME = "pulsefit_health_connect_periodic_sync"
+        const val UNIQUE_ONETIME_WORK_NAME = "pulsefit_health_connect_onetime_sync"
+    }
+}
+
+/**
  * Orquestador central de tareas en segundo plano de WorkManager para PulseFit.
  */
 object PulseFitWorkScheduler {
 
     /**
-     * Configura tanto los recordatorios periódicos de BodyMetrics como el respaldo automático
-     * en Google Drive restringido a Wi-Fi + Batería Cargando.
+     * Configura recordatorios periódicos de BodyMetrics, respaldo automático en Google Drive
+     * y sincronización automática con Samsung Health (Health Connect).
      */
     fun scheduleAllBackgroundTasks(context: Context) {
         val workManager = WorkManager.getInstance(context.applicationContext)
@@ -133,11 +163,22 @@ object PulseFitWorkScheduler {
             ExistingPeriodicWorkPolicy.UPDATE,
             drivePeriodicBackupRequest
         )
+
+        // c) Sincronización automática periódica con Samsung Health (Health Connect) cada 6 horas
+        val hcPeriodicSyncRequest = PeriodicWorkRequestBuilder<HealthConnectSyncWorker>(
+            repeatInterval = 6,
+            repeatIntervalTimeUnit = TimeUnit.HOURS
+        ).build()
+
+        workManager.enqueueUniquePeriodicWork(
+            HealthConnectSyncWorker.UNIQUE_PERIODIC_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            hcPeriodicSyncRequest
+        )
     }
 
     /**
-     * Encola un respaldo inmediato en Google Drive (se ejecuta al instante si hay red,
-     * o automáticamente en cuanto vuelva la cobertura si estabas sin señal en el gimnasio).
+     * Encola un respaldo inmediato en Google Drive.
      */
     fun enqueueDeferredDriveBackup(context: Context) {
         val constraints = Constraints.Builder()
@@ -150,6 +191,20 @@ object PulseFitWorkScheduler {
 
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             GoogleDriveBackupWorker.UNIQUE_ONETIME_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+
+    /**
+     * Encola sincronización inmediata en segundo plano con Samsung Health (Health Connect),
+     * garantizando que la sesión se escriba aunque se cierre la app tras pulsar Finalizar.
+     */
+    fun enqueueImmediateHealthConnectSync(context: Context) {
+        val request = OneTimeWorkRequestBuilder<HealthConnectSyncWorker>().build()
+
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            HealthConnectSyncWorker.UNIQUE_ONETIME_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
             request
         )
