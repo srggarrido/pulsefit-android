@@ -706,35 +706,6 @@ fun LyftaProfileAndToolsScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Evitar duplicados con el reloj",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = LyftaColors.TextPrimary
-                            )
-                            Text(
-                                text = "Omite subir sesiones si tu Galaxy Watch ya grabó un entreno a esa hora",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 11.sp,
-                                color = LyftaColors.TextMuted
-                            )
-                        }
-                        Switch(
-                            checked = state.healthConnectAvoidWatchDuplicates,
-                            onCheckedChange = { viewModel.setHealthConnectAvoidWatchDuplicates(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = LyftaColors.Green
-                            )
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(

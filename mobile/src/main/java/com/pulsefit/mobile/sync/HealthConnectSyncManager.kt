@@ -189,7 +189,7 @@ object HealthConnectSyncManager {
     }
 
     private fun signatureFor(workoutLogId: Long, durationSeconds: Long): String {
-        return "${workoutLogId}_${durationSeconds}_v133_act"
+        return "${workoutLogId}_${durationSeconds}_v134_hr"
     }
 
     private fun markSignatureSynced(context: Context, signature: String) {
@@ -326,8 +326,20 @@ object HealthConnectSyncManager {
             )
             client.insertRecords(listOf(sessionRecord))
 
-            // 2. Calorías activas (lo que lee Samsung Health para entrenamientos)
-            if (caloriesKcal > 0 && granted.contains(HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class))) {
+            // 2. Calorías activas (Samsung Health suma Active + Total si se envían ambos, duplicando kcal)
+            val hasActiveKcalPerm = granted.contains(HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class))
+            val hasTotalKcalPerm = granted.contains(HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class))
+            if (caloriesKcal > 0 && hasActiveKcalPerm) {
+                // Borrar posibles TotalCaloriesBurnedRecord antiguos para evitar que Samsung Health los sume (×2)
+                if (hasTotalKcalPerm) {
+                    runCatching {
+                        client.deleteRecords(
+                            recordType = TotalCaloriesBurnedRecord::class,
+                            recordIdsList = emptyList(),
+                            clientRecordIdsList = listOf("pulsefit_kcal_$workoutLogId", "pulsefit_kcal_v2_$workoutLogId")
+                        )
+                    }
+                }
                 runCatching {
                     client.insertRecords(
                         listOf(
@@ -342,10 +354,8 @@ object HealthConnectSyncManager {
                         )
                     )
                 }.onFailure { Log.w(TAG, "ActiveCalories write skipped: ${it.message}") }
-            }
-
-            // 3. Calorías totales (compatibilidad adicional)
-            if (caloriesKcal > 0 && granted.contains(HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class))) {
+            } else if (caloriesKcal > 0 && hasTotalKcalPerm) {
+                // Fallback solo si el usuario no concedió permiso de calorías activas
                 runCatching {
                     client.insertRecords(
                         listOf(
@@ -362,18 +372,40 @@ object HealthConnectSyncManager {
                 }.onFailure { Log.w(TAG, "TotalCalories write skipped: ${it.message}") }
             }
 
-            // 4. Pulso cardíaco medio (muestras estrictamente dentro de (start, end))
+            // 3. Pulso cardíaco (1 muestra por minuto para que Samsung Health dibuje la gráfica y media BPM)
             if (avgHeartRateBpm != null && avgHeartRateBpm in 40..220 &&
                 granted.contains(HealthPermission.getWritePermission(HeartRateRecord::class))
             ) {
                 runCatching {
-                    val s1 = startInstant.plusSeconds(1)
-                    val sMid = startInstant.plusSeconds((safeDuration / 2L).coerceAtLeast(2L))
-                    val sEnd = endInstant.minusSeconds(1).let { if (it.isAfter(sMid)) it else sMid.plusSeconds(1) }
-                    val hrSamples = listOf(s1, sMid, sEnd)
-                        .filter { !it.isBefore(startInstant) && !it.isAfter(endInstant) }
-                        .distinct()
-                        .map { HeartRateRecord.Sample(time = it, beatsPerMinute = avgHeartRateBpm.toLong()) }
+                    client.deleteRecords(
+                        recordType = HeartRateRecord::class,
+                        recordIdsList = emptyList(),
+                        clientRecordIdsList = listOf("pulsefit_hr_$workoutLogId")
+                    )
+                    val stepSec = 60L
+                    val hrSamples = mutableListOf<HeartRateRecord.Sample>()
+                    var offsetSec = 5L
+                    while (offsetSec < safeDuration - 1L) {
+                        val t = startInstant.plusSeconds(offsetSec)
+                        if (t.isBefore(endInstant)) {
+                            hrSamples.add(
+                                HeartRateRecord.Sample(
+                                    time = t,
+                                    beatsPerMinute = avgHeartRateBpm.toLong()
+                                )
+                            )
+                        }
+                        offsetSec += stepSec
+                    }
+                    val lastT = endInstant.minusSeconds(1)
+                    if (hrSamples.isEmpty() || hrSamples.last().time.isBefore(lastT)) {
+                        hrSamples.add(
+                            HeartRateRecord.Sample(
+                                time = if (lastT.isAfter(startInstant)) lastT else startInstant,
+                                beatsPerMinute = avgHeartRateBpm.toLong()
+                            )
+                        )
+                    }
                     if (hrSamples.isNotEmpty()) {
                         client.insertRecords(
                             listOf(
