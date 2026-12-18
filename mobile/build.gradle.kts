@@ -14,8 +14,8 @@ android {
         applicationId = "com.pulsefit"
         minSdk = 28
         targetSdk = 34
-        versionCode = 18
-        versionName = "1.3.4"
+        versionCode = 19
+        versionName = "1.3.5"
 
         // Inject Gemini API Key from local.properties or environment variable
         val geminiApiKey = project.findProperty("GEMINI_API_KEY") as? String ?: ""

@@ -53,6 +53,36 @@ object HealthConnectSyncManager {
     private const val KEY_SYNCED_SIGNATURES = "synced_workout_signatures"
     private const val KEY_AVOID_WATCH_DUPLICATES = "avoid_watch_duplicates"
     private const val KEY_LAST_SYNC_DETAIL = "last_sync_detail"
+    private const val KEY_HR_SAMPLES_PREFIX = "hr_samples_log_"
+
+    fun saveRealHeartRateSamplesForLog(context: Context, workoutLogId: Long, samples: List<Pair<Long, Int>>) {
+        if (samples.size < 3) return
+        val encoded = samples
+            .filter { (_, bpm) -> bpm in 40..220 }
+            .sortedBy { it.first }
+            .joinToString(",") { (ts, bpm) -> "$ts:$bpm" }
+        if (encoded.isBlank()) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString("$KEY_HR_SAMPLES_PREFIX$workoutLogId", encoded).apply()
+    }
+
+    fun loadRealHeartRateSamplesForLog(context: Context, workoutLogId: Long): List<Pair<Long, Int>> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString("$KEY_HR_SAMPLES_PREFIX$workoutLogId", null) ?: return emptyList()
+        return raw.split(",").mapNotNull { entry ->
+            val parts = entry.split(":")
+            if (parts.size == 2) {
+                val ts = parts[0].toLongOrNull()
+                val bpm = parts[1].toIntOrNull()
+                if (ts != null && bpm != null && bpm in 40..220) ts to bpm else null
+            } else null
+        }.sortedBy { it.first }
+    }
+
+    fun deleteRealHeartRateSamplesForLog(context: Context, workoutLogId: Long) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().remove("$KEY_HR_SAMPLES_PREFIX$workoutLogId").apply()
+    }
 
     val CORE_REQUIRED_PERMISSIONS: Set<String> = setOf(
         HealthPermission.getWritePermission(ExerciseSessionRecord::class)
@@ -189,7 +219,7 @@ object HealthConnectSyncManager {
     }
 
     private fun signatureFor(workoutLogId: Long, durationSeconds: Long): String {
-        return "${workoutLogId}_${durationSeconds}_v134_hr"
+        return "${workoutLogId}_${durationSeconds}_v135_realhr"
     }
 
     private fun markSignatureSynced(context: Context, signature: String) {
@@ -262,6 +292,7 @@ object HealthConnectSyncManager {
         durationSeconds: Long,
         caloriesKcal: Int,
         avgHeartRateBpm: Int?,
+        realHeartRateSamples: List<Pair<Long, Int>> = emptyList(),
         forceCleanRewrite: Boolean = false
     ): Pair<Boolean, String> {
         val appCtx = context.applicationContext
@@ -372,41 +403,38 @@ object HealthConnectSyncManager {
                 }.onFailure { Log.w(TAG, "TotalCalories write skipped: ${it.message}") }
             }
 
-            // 3. Pulso cardíaco (1 muestra por minuto para que Samsung Health dibuje la gráfica y media BPM)
-            if (avgHeartRateBpm != null && avgHeartRateBpm in 40..220 &&
-                granted.contains(HealthPermission.getWritePermission(HeartRateRecord::class))
-            ) {
+            // 3. Pulso cardíaco: SOLO escribir muestras REALES con timestamp real del reloj.
+            // Nunca inventar ni repetir una línea plana de avgHeartRate (que falsea media y máxima en Samsung Health).
+            if (granted.contains(HealthPermission.getWritePermission(HeartRateRecord::class))) {
                 runCatching {
+                    val sourceSamples = if (realHeartRateSamples.isNotEmpty()) {
+                        realHeartRateSamples
+                    } else {
+                        loadRealHeartRateSamplesForLog(appCtx, workoutLogId)
+                    }
+                    val validRealSamples = sourceSamples
+                        .filter { (ts, bpm) ->
+                            bpm in 40..220 &&
+                                !Instant.ofEpochMilli(ts).isBefore(startInstant) &&
+                                !Instant.ofEpochMilli(ts).isAfter(endInstant)
+                        }
+                        .sortedBy { it.first }
+                        .distinctBy { it.first / 1000L }
+                        .map { (ts, bpm) ->
+                            HeartRateRecord.Sample(
+                                time = Instant.ofEpochMilli(ts),
+                                beatsPerMinute = bpm.toLong()
+                            )
+                        }
+
+                    // Limpiar siempre registros sintéticos antiguos
                     client.deleteRecords(
                         recordType = HeartRateRecord::class,
                         recordIdsList = emptyList(),
-                        clientRecordIdsList = listOf("pulsefit_hr_$workoutLogId")
+                        clientRecordIdsList = listOf("pulsefit_hr_$workoutLogId", "pulsefit_hr_v2_$workoutLogId")
                     )
-                    val stepSec = 60L
-                    val hrSamples = mutableListOf<HeartRateRecord.Sample>()
-                    var offsetSec = 5L
-                    while (offsetSec < safeDuration - 1L) {
-                        val t = startInstant.plusSeconds(offsetSec)
-                        if (t.isBefore(endInstant)) {
-                            hrSamples.add(
-                                HeartRateRecord.Sample(
-                                    time = t,
-                                    beatsPerMinute = avgHeartRateBpm.toLong()
-                                )
-                            )
-                        }
-                        offsetSec += stepSec
-                    }
-                    val lastT = endInstant.minusSeconds(1)
-                    if (hrSamples.isEmpty() || hrSamples.last().time.isBefore(lastT)) {
-                        hrSamples.add(
-                            HeartRateRecord.Sample(
-                                time = if (lastT.isAfter(startInstant)) lastT else startInstant,
-                                beatsPerMinute = avgHeartRateBpm.toLong()
-                            )
-                        )
-                    }
-                    if (hrSamples.isNotEmpty()) {
+
+                    if (validRealSamples.size >= 5) {
                         client.insertRecords(
                             listOf(
                                 HeartRateRecord(
@@ -414,7 +442,7 @@ object HealthConnectSyncManager {
                                     startZoneOffset = zoneOffset,
                                     endTime = endInstant,
                                     endZoneOffset = zoneOffset,
-                                    samples = hrSamples,
+                                    samples = validRealSamples,
                                     metadata = buildMetadata("pulsefit_hr_v2_$workoutLogId", recordVersion)
                                 )
                             )
@@ -444,6 +472,7 @@ object HealthConnectSyncManager {
     suspend fun deleteWorkoutSession(context: Context, workoutLogId: Long) {
         val appCtx = context.applicationContext
         clearSyncedMarker(appCtx, workoutLogId)
+        deleteRealHeartRateSamplesForLog(appCtx, workoutLogId)
         if (!isSdkAvailable(appCtx)) return
         runCatching {
             val client = HealthConnectClient.getOrCreate(appCtx)
@@ -533,6 +562,7 @@ object HealthConnectSyncManager {
                 durationSeconds = log.totalDuration,
                 caloriesKcal = estKcal,
                 avgHeartRateBpm = log.avgHeartRate,
+                realHeartRateSamples = loadRealHeartRateSamplesForLog(appCtx, log.id),
                 forceCleanRewrite = forceCleanRewrite
             )
             if (ok) {

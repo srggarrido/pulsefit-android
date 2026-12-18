@@ -605,6 +605,50 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private var activeWorkoutLogId: Long? = null
     private var workoutStartTimeMs: Long = System.currentTimeMillis()
     private val recordedHeartRates = mutableListOf<Int>()
+    private val recordedHeartRateSamples = mutableListOf<Pair<Long, Int>>()
+    private var lastRecordedHrTimestampMs: Long = 0L
+
+    private fun recordWatchHeartRateSample(bpm: Int) {
+        if (bpm !in 40..220) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastRecordedHrTimestampMs < 4500L) return
+        lastRecordedHrTimestampMs = nowMs
+        recordedHeartRates.add(bpm)
+        if (_uiState.value.isWorkoutSessionActive) {
+            recordedHeartRateSamples.add(nowMs to bpm)
+            if (recordedHeartRateSamples.size > 1500) {
+                recordedHeartRateSamples.removeAt(0)
+            }
+            val encoded = recordedHeartRateSamples.joinToString(",") { (t, v) -> "$t:$v" }
+            profilePrefs.edit().putString("active_session_hr_samples", encoded).apply()
+        }
+    }
+
+    private fun restorePersistedActiveHeartRateSamples() {
+        val raw = profilePrefs.getString("active_session_hr_samples", null) ?: return
+        val restored = raw.split(",").mapNotNull { entry ->
+            val parts = entry.split(":")
+            if (parts.size == 2) {
+                val ts = parts[0].toLongOrNull()
+                val bpm = parts[1].toIntOrNull()
+                if (ts != null && bpm != null && bpm in 40..220) ts to bpm else null
+            } else null
+        }.sortedBy { it.first }
+        if (restored.isNotEmpty()) {
+            recordedHeartRateSamples.clear()
+            recordedHeartRateSamples.addAll(restored)
+            recordedHeartRates.clear()
+            recordedHeartRates.addAll(restored.map { it.second })
+            lastRecordedHrTimestampMs = restored.last().first
+        }
+    }
+
+    private fun clearSessionHeartRateSamples() {
+        recordedHeartRates.clear()
+        recordedHeartRateSamples.clear()
+        lastRecordedHrTimestampMs = 0L
+        profilePrefs.edit().remove("active_session_hr_samples").apply()
+    }
 
     private fun startSessionElapsedTimer() {
         if (sessionTimerJob?.isActive == true) return
@@ -648,6 +692,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             .remove("active_session_start_ms")
             .remove("active_session_plan_id")
             .remove("active_session_log_id")
+            .remove("active_session_hr_samples")
             .remove("active_cardio_plan_id")
             .remove("active_cardio_ex_index")
             .remove("active_cardio_end_ms")
@@ -1004,7 +1049,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             com.pulsefit.mobile.datalayer.PhoneWearDataHolder.heartRateBpm.collect { bpm ->
                 if (bpm != null && bpm > 0) {
-                    recordedHeartRates.add(bpm)
+                    recordWatchHeartRateSample(bpm)
                     val hrZone = calculateHeartRateZone(bpm, _uiState.value.maxHeartRateBpm)
                     _uiState.update {
                         it.copy(
@@ -1458,6 +1503,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             if (hasRecoverableSession) {
                 workoutStartTimeMs = savedStartMs
                 activeWorkoutLogId = savedSessionLogId.takeIf { it > 0L }
+                restorePersistedActiveHeartRateSamples()
                 startSessionElapsedTimer()
             }
             val restoredElapsedSec = if (hasRecoverableSession) ((nowMs - savedStartMs) / 1000L).coerceAtLeast(0L) else 0L
@@ -2045,7 +2091,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         }
         timerJob?.cancel()
         workoutStartTimeMs = System.currentTimeMillis()
-        recordedHeartRates.clear()
+        clearSessionHeartRateSamples()
         startSessionElapsedTimer()
         persistActiveSessionMeta(currentState.activePlanId, workoutStartTimeMs, activeWorkoutLogId)
 
@@ -2230,7 +2276,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         }
         timerJob?.cancel()
         workoutStartTimeMs = System.currentTimeMillis()
-        recordedHeartRates.clear()
+        clearSessionHeartRateSamples()
         startSessionElapsedTimer()
         persistActiveSessionMeta(planId, workoutStartTimeMs, null)
 
@@ -3094,10 +3140,12 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
         val totalKcalBurned = calculateActiveSessionCalories()
         val avgHrForSummary = getSessionAverageHeartRate()
+        val sessionRealHrSamples = recordedHeartRateSamples.toList()
         cardioTimerJob?.cancel()
         cardioTimerJob = null
         stopSessionElapsedTimer()
         clearPersistedActiveSessionMeta()
+        clearSessionHeartRateSamples()
 
         _uiState.update {
             it.copy(
@@ -3122,7 +3170,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         onFinishedNavigateHome()
 
         viewModelScope.launch(Dispatchers.IO) {
-            val avgHr = if (recordedHeartRates.isNotEmpty()) {
+            val avgHr = if (sessionRealHrSamples.isNotEmpty()) {
+                sessionRealHrSamples.map { it.second }.average().toInt()
+            } else if (recordedHeartRates.isNotEmpty()) {
                 recordedHeartRates.average().toInt()
             } else {
                 snapshot.watchHeartRateBpm
@@ -3223,6 +3273,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             }.toLong()
             val volLabel = if (sessionVolKg >= 1000L) String.format(Locale.getDefault(), "%.1ft", sessionVolKg / 1000.0) else "${sessionVolKg}kg"
             val shortPlanTitle = snapshot.activePlanName.substringAfter(" • ").ifBlank { snapshot.activePlanName }
+            HealthConnectSyncManager.saveRealHeartRateSamplesForLog(getApplication(), logId, sessionRealHrSamples)
             val (hcOk, hcMsg) = HealthConnectSyncManager.writeWorkoutSession(
                 context = getApplication(),
                 workoutLogId = logId,
@@ -3231,7 +3282,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 endTimeMillis = System.currentTimeMillis(),
                 durationSeconds = elapsedSec,
                 caloriesKcal = totalKcalBurned,
-                avgHeartRateBpm = avgHr
+                avgHeartRateBpm = avgHr,
+                realHeartRateSamples = sessionRealHrSamples
             )
             // Encolar también Worker inmediato para blindar la sincronización aunque se cierre la app al instante
             PulseFitWorkScheduler.enqueueImmediateHealthConnectSync(getApplication())
@@ -5422,7 +5474,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         when (event.path) {
             DataLayerPaths.HEART_RATE_PATH -> {
                 val bpm = event.data.decodeToString().toIntOrNull() ?: return
-                recordedHeartRates.add(bpm)
+                recordWatchHeartRateSample(bpm)
                 val hrZone = calculateHeartRateZone(bpm, _uiState.value.maxHeartRateBpm)
                 _uiState.update {
                     it.copy(
