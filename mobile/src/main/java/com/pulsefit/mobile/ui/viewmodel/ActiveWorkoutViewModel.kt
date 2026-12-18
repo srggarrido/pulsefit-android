@@ -1,10 +1,14 @@
 package com.pulsefit.mobile.ui.viewmodel
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import androidx.core.app.NotificationCompat
 import java.util.Locale
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -286,7 +290,12 @@ data class ActiveWorkoutUiState(
     val driveAutoBackupLastFormatted: String = "Pendiente",
     val healthConnectAvailable: Boolean = false,
     val healthConnectGranted: Boolean = false,
-    val healthConnectStatusText: String = "Comprobando Samsung Health..."
+    val healthConnectStatusText: String = "Comprobando Samsung Health...",
+    // Temporizador persistente de cardio (resiste Netflix, cambio de app y pantalla bloqueada)
+    val activeCardioExerciseIndex: Int? = null,
+    val activeCardioRemainingSec: Int = 0,
+    val activeCardioTotalSec: Int = 0,
+    val isCardioTimerRunning: Boolean = false
 ) {
     companion object {
         fun computeAge(birthDate: String): Int {
@@ -587,6 +596,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private var timerJob: Job? = null
+    private var cardioTimerJob: Job? = null
     private var sessionTimerJob: Job? = null
     private var timerTargetEndTimeMs: Long = 0L
     private var activeWorkoutLogId: Long? = null
@@ -619,12 +629,371 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             .apply()
     }
 
+    private fun clearPersistedCardioTimerMeta() {
+        profilePrefs.edit()
+            .remove("active_cardio_plan_id")
+            .remove("active_cardio_ex_index")
+            .remove("active_cardio_end_ms")
+            .remove("active_cardio_paused_rem_sec")
+            .remove("active_cardio_total_sec")
+            .remove("active_cardio_target_min")
+            .apply()
+    }
+
     private fun clearPersistedActiveSessionMeta() {
         profilePrefs.edit()
             .remove("active_session_start_ms")
             .remove("active_session_plan_id")
             .remove("active_session_log_id")
+            .remove("active_cardio_plan_id")
+            .remove("active_cardio_ex_index")
+            .remove("active_cardio_end_ms")
+            .remove("active_cardio_paused_rem_sec")
+            .remove("active_cardio_total_sec")
+            .remove("active_cardio_target_min")
             .apply()
+    }
+
+    private fun showCardioCompletedNotification(exerciseName: String, durationMinutes: Int) {
+        try {
+            val ctx = getApplication<Application>()
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channelId = "pulsefit_cardio_timer"
+            val channel = NotificationChannel(
+                channelId,
+                "Temporizador de Cardio",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Avisa al completar el tiempo de cardio aunque estés viendo Netflix u otra app"
+                enableVibration(true)
+            }
+            nm.createNotificationChannel(channel)
+
+            val launchIntent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = launchIntent?.let {
+                PendingIntent.getActivity(
+                    ctx,
+                    4102,
+                    it,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+
+            val cleanName = exerciseName.replace(Regex("\\[C\\d+\\]"), "").trim()
+            val notif = NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("✅ Cardio completado ($durationMinutes min)")
+                .setContentText("$cleanName marcado como hecho automáticamente. Toca para volver a PulseFit.")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setAutoCancel(true)
+                .apply { if (pendingIntent != null) setContentIntent(pendingIntent) }
+                .build()
+            nm.notify(4102, notif)
+        } catch (_: SecurityException) {
+            // Sin permiso POST_NOTIFICATIONS en Android 13+: el sonido, voz y reloj siguen avisando
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Inicia o pausa el temporizador persistente de un bloque de cardio/calentamiento.
+     * Usa marca de tiempo real (System.currentTimeMillis) + WakeLock + SharedPreferences
+     * para que nunca se pare al cambiar a Netflix u otra app ni al bloquear pantalla.
+     */
+    fun toggleCardioBlockTimer(exerciseIndex: Int, targetMinutes: Int) {
+        val state = _uiState.value
+        val item = state.dailyPlanItems.getOrNull(exerciseIndex) ?: return
+        if (item.isAllCompleted) return
+
+        val safeTargetMin = targetMinutes.coerceAtLeast(1)
+        val isSameExercise = state.activeCardioExerciseIndex == exerciseIndex
+
+        if (state.isCardioTimerRunning && isSameExercise) {
+            cardioTimerJob?.cancel()
+            cardioTimerJob = null
+            val savedEnd = profilePrefs.getLong("active_cardio_end_ms", 0L)
+            val remSec = if (savedEnd > 0L) {
+                ((savedEnd - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
+            } else {
+                state.activeCardioRemainingSec.coerceAtLeast(0)
+            }
+            profilePrefs.edit()
+                .putLong("active_cardio_plan_id", state.activePlanId)
+                .putInt("active_cardio_ex_index", exerciseIndex)
+                .putLong("active_cardio_end_ms", 0L)
+                .putInt("active_cardio_paused_rem_sec", remSec)
+                .putInt("active_cardio_total_sec", state.activeCardioTotalSec.coerceAtLeast(safeTargetMin * 60))
+                .putInt("active_cardio_target_min", safeTargetMin)
+                .apply()
+            _uiState.update {
+                it.copy(
+                    isCardioTimerRunning = false,
+                    activeCardioRemainingSec = remSec,
+                    lastActionFeedback = "⏸️ Cardio en pausa (${remSec / 60}:${String.format(Locale.getDefault(), "%02d", remSec % 60)})"
+                )
+            }
+            if (!state.isTimerRunning) releaseWakeLock()
+            syncCurrentStateToWatchAsync()
+            return
+        }
+
+        if (!state.isWorkoutSessionActive) {
+            val existingStart = profilePrefs.getLong("active_session_start_ms", 0L)
+            workoutStartTimeMs = if (existingStart > 0L && (System.currentTimeMillis() - existingStart) < 6L * 60L * 60L * 1000L) {
+                existingStart
+            } else {
+                System.currentTimeMillis()
+            }
+            persistActiveSessionMeta(state.activePlanId, workoutStartTimeMs, activeWorkoutLogId)
+            startSessionElapsedTimer()
+        }
+
+        val initialSec = if (isSameExercise && state.activeCardioRemainingSec > 0) {
+            state.activeCardioRemainingSec
+        } else {
+            safeTargetMin * 60
+        }
+        val totalSec = if (isSameExercise && state.activeCardioTotalSec >= initialSec && state.activeCardioTotalSec > 0) {
+            state.activeCardioTotalSec
+        } else {
+            (safeTargetMin * 60).coerceAtLeast(initialSec)
+        }
+        val endMs = System.currentTimeMillis() + initialSec * 1000L
+        profilePrefs.edit()
+            .putLong("active_cardio_plan_id", state.activePlanId)
+            .putInt("active_cardio_ex_index", exerciseIndex)
+            .putLong("active_cardio_end_ms", endMs)
+            .putInt("active_cardio_paused_rem_sec", 0)
+            .putInt("active_cardio_total_sec", totalSec)
+            .putInt("active_cardio_target_min", safeTargetMin)
+            .apply()
+
+        acquireWakeLock()
+        _uiState.update {
+            it.copy(
+                isWorkoutSessionActive = true,
+                activeCardioExerciseIndex = exerciseIndex,
+                activeCardioRemainingSec = initialSec,
+                activeCardioTotalSec = totalSec,
+                isCardioTimerRunning = true,
+                selectedPlanItemIndex = exerciseIndex,
+                currentExercise = item.exercise,
+                mode = WorkoutTrainingMode.CARDIO,
+                phase = IntervalPhase.CARDIO_ACTIVE,
+                remainingSeconds = initialSec,
+                cardioTargetMinutes = safeTargetMin,
+                lastActionFeedback = "▶️ Cardio en marcha: puedes abrir Netflix, el reloj sigue por hora real"
+            )
+        }
+        launchCardioTimestampLoop(exerciseIndex, totalSec, safeTargetMin, endMs)
+        syncCurrentStateToWatchAsync()
+    }
+
+    fun addMinuteToCardioBlockTimer(exerciseIndex: Int, targetMinutes: Int) {
+        val state = _uiState.value
+        val safeTargetMin = (targetMinutes + 1).coerceAtLeast(1)
+        val isSame = state.activeCardioExerciseIndex == exerciseIndex
+
+        if (isSame && state.isCardioTimerRunning) {
+            val currentEnd = profilePrefs.getLong("active_cardio_end_ms", System.currentTimeMillis() + state.activeCardioRemainingSec * 1000L)
+            val newEnd = currentEnd + 60_000L
+            val newTotal = (state.activeCardioTotalSec + 60).coerceAtLeast(60)
+            val newRem = ((newEnd - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(1)
+            val newTargetMin = (profilePrefs.getInt("active_cardio_target_min", targetMinutes) + 1).coerceAtLeast(1)
+            profilePrefs.edit()
+                .putLong("active_cardio_end_ms", newEnd)
+                .putInt("active_cardio_total_sec", newTotal)
+                .putInt("active_cardio_target_min", newTargetMin)
+                .apply()
+            _uiState.update {
+                it.copy(
+                    activeCardioRemainingSec = newRem,
+                    activeCardioTotalSec = newTotal,
+                    cardioTargetMinutes = newTargetMin
+                )
+            }
+            launchCardioTimestampLoop(exerciseIndex, newTotal, newTargetMin, newEnd)
+            syncCurrentStateToWatchAsync()
+        } else if (isSame) {
+            val newRem = (state.activeCardioRemainingSec + 60).coerceAtLeast(60)
+            val newTotal = (state.activeCardioTotalSec + 60).coerceAtLeast(newRem)
+            profilePrefs.edit()
+                .putInt("active_cardio_paused_rem_sec", newRem)
+                .putInt("active_cardio_total_sec", newTotal)
+                .putInt("active_cardio_target_min", safeTargetMin)
+                .apply()
+            _uiState.update {
+                it.copy(
+                    activeCardioRemainingSec = newRem,
+                    activeCardioTotalSec = newTotal
+                )
+            }
+        } else {
+            val newSec = safeTargetMin * 60
+            _uiState.update {
+                it.copy(
+                    activeCardioExerciseIndex = exerciseIndex,
+                    activeCardioRemainingSec = newSec,
+                    activeCardioTotalSec = newSec,
+                    isCardioTimerRunning = false
+                )
+            }
+        }
+    }
+
+    fun resetCardioBlockTargetMinutes(exerciseIndex: Int, newMinutes: Int) {
+        val safeMin = newMinutes.coerceAtLeast(1)
+        val newSec = safeMin * 60
+        val state = _uiState.value
+        if (state.activeCardioExerciseIndex == exerciseIndex) {
+            cardioTimerJob?.cancel()
+            cardioTimerJob = null
+            clearPersistedCardioTimerMeta()
+            if (!state.isTimerRunning) releaseWakeLock()
+            _uiState.update {
+                it.copy(
+                    activeCardioExerciseIndex = exerciseIndex,
+                    activeCardioRemainingSec = newSec,
+                    activeCardioTotalSec = newSec,
+                    isCardioTimerRunning = false,
+                    cardioTargetMinutes = safeMin
+                )
+            }
+            syncCurrentStateToWatchAsync()
+        }
+    }
+
+    fun syncCardioTimerOnResume() {
+        val state = _uiState.value
+        if (state.isWorkoutSessionActive) {
+            val elapsed = ((System.currentTimeMillis() - workoutStartTimeMs) / 1000L).coerceAtLeast(0L)
+            _uiState.update { it.copy(sessionElapsedSeconds = elapsed) }
+        }
+
+        val savedPlanId = profilePrefs.getLong("active_cardio_plan_id", -1L)
+        val savedExIdx = profilePrefs.getInt("active_cardio_ex_index", -1)
+        val savedEndMs = profilePrefs.getLong("active_cardio_end_ms", 0L)
+        val savedPausedRem = profilePrefs.getInt("active_cardio_paused_rem_sec", 0)
+        val savedTotalSec = profilePrefs.getInt("active_cardio_total_sec", 0)
+        val savedTargetMin = profilePrefs.getInt("active_cardio_target_min", 15).coerceAtLeast(1)
+
+        if (savedPlanId != state.activePlanId || savedExIdx !in state.dailyPlanItems.indices) return
+        val item = state.dailyPlanItems.getOrNull(savedExIdx) ?: return
+        if (item.isAllCompleted) {
+            clearPersistedCardioTimerMeta()
+            return
+        }
+
+        if (savedEndMs > 0L) {
+            val remSec = ((savedEndMs - System.currentTimeMillis() + 999L) / 1000L).toInt()
+            if (remSec <= 0) {
+                completeCardioFromBackgroundTimer(savedExIdx, savedTargetMin, fromResume = true)
+            } else {
+                val totalSec = savedTotalSec.coerceAtLeast(remSec)
+                acquireWakeLock()
+                _uiState.update {
+                    it.copy(
+                        isWorkoutSessionActive = true,
+                        activeCardioExerciseIndex = savedExIdx,
+                        activeCardioRemainingSec = remSec,
+                        activeCardioTotalSec = totalSec,
+                        isCardioTimerRunning = true,
+                        selectedPlanItemIndex = savedExIdx,
+                        currentExercise = item.exercise,
+                        mode = WorkoutTrainingMode.CARDIO,
+                        phase = IntervalPhase.CARDIO_ACTIVE,
+                        remainingSeconds = remSec,
+                        cardioTargetMinutes = savedTargetMin
+                    )
+                }
+                launchCardioTimestampLoop(savedExIdx, totalSec, savedTargetMin, savedEndMs)
+                syncCurrentStateToWatchAsync()
+            }
+        } else if (savedPausedRem > 0 && state.activeCardioExerciseIndex != savedExIdx) {
+            _uiState.update {
+                it.copy(
+                    activeCardioExerciseIndex = savedExIdx,
+                    activeCardioRemainingSec = savedPausedRem,
+                    activeCardioTotalSec = savedTotalSec.coerceAtLeast(savedPausedRem),
+                    isCardioTimerRunning = false
+                )
+            }
+        }
+    }
+
+    private fun launchCardioTimestampLoop(
+        exerciseIndex: Int,
+        totalSec: Int,
+        targetMinutes: Int,
+        endTimeMs: Long
+    ) {
+        cardioTimerJob?.cancel()
+        cardioTimerJob = viewModelScope.launch {
+            while (true) {
+                val remSec = ((endTimeMs - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
+                _uiState.update {
+                    it.copy(
+                        activeCardioExerciseIndex = exerciseIndex,
+                        activeCardioRemainingSec = remSec,
+                        activeCardioTotalSec = totalSec,
+                        isCardioTimerRunning = remSec > 0,
+                        remainingSeconds = if (it.mode == WorkoutTrainingMode.CARDIO && !it.isTimerRunning) remSec else it.remainingSeconds
+                    )
+                }
+                if (remSec <= 0) {
+                    completeCardioFromBackgroundTimer(exerciseIndex, targetMinutes, fromResume = false)
+                    break
+                }
+                if (remSec == totalSec || remSec % 5 == 0 || remSec <= 10) {
+                    syncCurrentStateToWatchAsync()
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun completeCardioFromBackgroundTimer(
+        exerciseIndex: Int,
+        targetMinutes: Int,
+        fromResume: Boolean
+    ) {
+        val state = _uiState.value
+        val item = state.dailyPlanItems.getOrNull(exerciseIndex) ?: return
+        cardioTimerJob?.cancel()
+        cardioTimerJob = null
+        clearPersistedCardioTimerMeta()
+        if (!state.isTimerRunning) releaseWakeLock()
+
+        _uiState.update {
+            it.copy(
+                activeCardioExerciseIndex = null,
+                activeCardioRemainingSec = 0,
+                activeCardioTotalSec = 0,
+                isCardioTimerRunning = false
+            )
+        }
+        if (item.isAllCompleted) return
+
+        completeCardioExercise(exerciseIndex, targetMinutes)
+        soundPlayer.playCue(AlertCueType.WORKOUT_FINISHED)
+        soundPlayer.speakCoachVoice(
+            "Cardio completado, buen trabajo.",
+            _uiState.value.isVoiceCoachEnabled
+        )
+        if (!fromResume) {
+            showCardioCompletedNotification(item.exercise.name, targetMinutes)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            wearableSyncManager.sendImmediateTimerAlert(
+                WearTimerAlertPayload(
+                    cueType = AlertCueType.WORKOUT_FINISHED,
+                    phaseLabel = "CARDIO COMPLETADO",
+                    nextRemainingSeconds = 0
+                )
+            )
+        }
     }
 
     init {
@@ -1159,6 +1528,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 )
             }
             syncCurrentStateToWatchAsync()
+            withContext(Dispatchers.Main) {
+                syncCardioTimerOnResume()
+            }
             syncWithWebHub(silent = true)
             if (hcStatus.hasPermissions) {
                 HealthConnectSyncManager.syncPendingWorkoutsFromDatabase(getApplication(), forceAll = false)
@@ -1898,6 +2270,8 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
      */
     fun cancelActiveWorkout() {
         timerJob?.cancel()
+        cardioTimerJob?.cancel()
+        cardioTimerJob = null
         stopSessionElapsedTimer()
         clearPersistedActiveSessionMeta()
         releaseWakeLock()
@@ -1906,6 +2280,10 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { state ->
             state.copy(
                 isTimerRunning = false,
+                isCardioTimerRunning = false,
+                activeCardioExerciseIndex = null,
+                activeCardioRemainingSec = 0,
+                activeCardioTotalSec = 0,
                 isWorkoutSessionActive = false,
                 plankTabataExerciseIndex = null,
                 plankTabataSupersetRoundIndex = null,
@@ -1937,6 +2315,12 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     fun completeCardioExercise(exerciseIndex: Int, durationMinutes: Int) {
         val currentState = _uiState.value
         val item = currentState.dailyPlanItems.getOrNull(exerciseIndex) ?: return
+        if (currentState.activeCardioExerciseIndex == exerciseIndex) {
+            cardioTimerJob?.cancel()
+            cardioTimerJob = null
+            clearPersistedCardioTimerMeta()
+            if (!currentState.isTimerRunning) releaseWakeLock()
+        }
         if (!currentState.isWorkoutSessionActive) {
             val existingStart = profilePrefs.getLong("active_session_start_ms", 0L)
             workoutStartTimeMs = if (existingStart > 0L && (System.currentTimeMillis() - existingStart) < 6L * 60L * 60L * 1000L) {
@@ -1961,6 +2345,10 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             state.copy(
                 dailyPlanItems = updatedItems,
                 isWorkoutSessionActive = true,
+                activeCardioExerciseIndex = if (state.activeCardioExerciseIndex == exerciseIndex) null else state.activeCardioExerciseIndex,
+                activeCardioRemainingSec = if (state.activeCardioExerciseIndex == exerciseIndex) 0 else state.activeCardioRemainingSec,
+                activeCardioTotalSec = if (state.activeCardioExerciseIndex == exerciseIndex) 0 else state.activeCardioTotalSec,
+                isCardioTimerRunning = if (state.activeCardioExerciseIndex == exerciseIndex) false else state.isCardioTimerRunning,
                 selectedPlanItemIndex = nextIndex,
                 currentExercise = nextItem?.exercise ?: state.currentExercise,
                 mode = nextItem?.mode ?: state.mode,
@@ -2689,12 +3077,18 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
 
         val totalKcalBurned = calculateActiveSessionCalories()
         val avgHrForSummary = getSessionAverageHeartRate()
+        cardioTimerJob?.cancel()
+        cardioTimerJob = null
         stopSessionElapsedTimer()
         clearPersistedActiveSessionMeta()
 
         _uiState.update {
             it.copy(
                 isTimerRunning = false,
+                isCardioTimerRunning = false,
+                activeCardioExerciseIndex = null,
+                activeCardioRemainingSec = 0,
+                activeCardioTotalSec = 0,
                 isWorkoutSessionActive = false,
                 plankTabataExerciseIndex = null,
                 plankTabataSupersetRoundIndex = null,
@@ -4940,56 +5334,65 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     private fun syncCurrentStateToWatchAsync() {
         val s = _uiState.value
         viewModelScope.launch(Dispatchers.IO) {
-            val modality = when (s.mode) {
-                WorkoutTrainingMode.STRENGTH -> WorkoutModality.STRENGTH
-                WorkoutTrainingMode.TABATA -> WorkoutModality.HIIT_INTERVALS
-                WorkoutTrainingMode.CARDIO -> WorkoutModality.CARDIO
+            val isCardioBlockLive = s.isCardioTimerRunning && s.activeCardioExerciseIndex != null
+            val liveCardioItem = s.activeCardioExerciseIndex?.let { s.dailyPlanItems.getOrNull(it) }
+
+            val modality = when {
+                isCardioBlockLive -> WorkoutModality.CARDIO
+                s.mode == WorkoutTrainingMode.STRENGTH -> WorkoutModality.STRENGTH
+                s.mode == WorkoutTrainingMode.TABATA -> WorkoutModality.HIIT_INTERVALS
+                else -> WorkoutModality.CARDIO
             }
-            val totalPhaseSec = when (s.mode) {
-                WorkoutTrainingMode.STRENGTH -> s.restDurationSec
-                WorkoutTrainingMode.TABATA -> if (s.phase == IntervalPhase.TABATA_WORK) s.tabataWorkSec else s.tabataRestSec
-                WorkoutTrainingMode.CARDIO -> s.cardioTargetMinutes * 60
+            val totalPhaseSec = when {
+                isCardioBlockLive -> s.activeCardioTotalSec.coerceAtLeast(60)
+                s.mode == WorkoutTrainingMode.STRENGTH -> s.restDurationSec
+                s.mode == WorkoutTrainingMode.TABATA -> if (s.phase == IntervalPhase.TABATA_WORK) s.tabataWorkSec else s.tabataRestSec
+                else -> s.cardioTargetMinutes * 60
             }
 
-            val displayExName = when (s.mode) {
-                WorkoutTrainingMode.TABATA -> {
+            val displayExName = when {
+                isCardioBlockLive -> (liveCardioItem?.exercise?.name ?: s.currentExercise.name).replace(Regex("\\[C\\d+\\]"), "").trim().ifEmpty { "Cardio Continuo" }
+                s.mode == WorkoutTrainingMode.TABATA -> {
                     if (s.plankTabataExerciseIndex != null && s.currentExercise.name.isNotBlank()) {
                         "${s.currentExercise.name.substringBefore(" (").trim()} (${s.tabataWorkSec}s/${s.tabataRestSec}s)"
                     } else {
                         "Tábata / HIIT (${s.tabataWorkSec}s/${s.tabataRestSec}s)"
                     }
                 }
-                WorkoutTrainingMode.CARDIO -> s.currentExercise.name.ifEmpty { "Cardio Continuo" }
-                WorkoutTrainingMode.STRENGTH -> s.currentExercise.name.replace(Regex("\\[C\\d+\\]"), "").trim()
+                s.mode == WorkoutTrainingMode.CARDIO -> s.currentExercise.name.ifEmpty { "Cardio Continuo" }
+                else -> s.currentExercise.name.replace(Regex("\\[C\\d+\\]"), "").trim()
             }
-            val displayMuscle = when (s.mode) {
-                WorkoutTrainingMode.TABATA -> "Intervalos / HIIT"
-                WorkoutTrainingMode.CARDIO -> "Cardio Aeróbico"
-                WorkoutTrainingMode.STRENGTH -> s.currentExercise.muscleGroup
+            val displayMuscle = when {
+                isCardioBlockLive -> "Cardio Aeróbico"
+                s.mode == WorkoutTrainingMode.TABATA -> "Intervalos / HIIT"
+                s.mode == WorkoutTrainingMode.CARDIO -> "Cardio Aeróbico"
+                else -> s.currentExercise.muscleGroup
             }
 
             val payload = WearWorkoutStatePayload(
                 exerciseName = displayExName,
                 muscleGroup = displayMuscle,
                 modality = modality,
-                isTabata = s.mode == WorkoutTrainingMode.TABATA,
-                phase = s.phase,
-                currentSetOrCycle = when (s.mode) {
-                    WorkoutTrainingMode.STRENGTH -> s.currentSet
-                    WorkoutTrainingMode.TABATA -> s.currentTabataCycle
-                    WorkoutTrainingMode.CARDIO -> 1
+                isTabata = !isCardioBlockLive && s.mode == WorkoutTrainingMode.TABATA,
+                phase = if (isCardioBlockLive) IntervalPhase.CARDIO_ACTIVE else s.phase,
+                currentSetOrCycle = when {
+                    isCardioBlockLive -> 1
+                    s.mode == WorkoutTrainingMode.STRENGTH -> s.currentSet
+                    s.mode == WorkoutTrainingMode.TABATA -> s.currentTabataCycle
+                    else -> 1
                 },
-                totalSetsOrCycles = when (s.mode) {
-                    WorkoutTrainingMode.STRENGTH -> s.totalSets
-                    WorkoutTrainingMode.TABATA -> s.totalTabataCycles
-                    WorkoutTrainingMode.CARDIO -> 1
+                totalSetsOrCycles = when {
+                    isCardioBlockLive -> 1
+                    s.mode == WorkoutTrainingMode.STRENGTH -> s.totalSets
+                    s.mode == WorkoutTrainingMode.TABATA -> s.totalTabataCycles
+                    else -> 1
                 },
-                remainingSeconds = s.remainingSeconds,
+                remainingSeconds = if (isCardioBlockLive) s.activeCardioRemainingSec else s.remainingSeconds,
                 totalPhaseSeconds = totalPhaseSec,
                 targetReps = s.targetReps,
                 targetWeightKg = s.weightKg,
                 heartRateZone = s.currentHeartRateZone,
-                isRunning = s.isTimerRunning
+                isRunning = s.isTimerRunning || isCardioBlockLive
             )
             wearableSyncManager.syncWorkoutState(payload)
         }
@@ -6108,6 +6511,7 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
+        cardioTimerJob?.cancel()
         sessionTimerJob?.cancel()
         releaseWakeLock()
         messageClient.removeListener(this)

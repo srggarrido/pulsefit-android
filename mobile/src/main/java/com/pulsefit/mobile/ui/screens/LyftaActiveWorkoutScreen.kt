@@ -72,6 +72,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -118,6 +121,20 @@ fun LyftaActiveWorkoutScreen(
     var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var showAudioDialog by rememberSaveable { mutableStateOf(false) }
     var inspectedExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
+
+    // Al volver de Netflix u otra app en segundo plano, sincronizar al instante el temporizador real de cardio
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.syncCardioTimerOnResume()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     // Mantener la pantalla encendida durante la sesión
     DisposableEffect(Unit) {
@@ -479,6 +496,17 @@ fun LyftaActiveWorkoutScreen(
                     onSelectFinalCardioMachine = { newCardioId ->
                         viewModel.swapFinalCardioExercise(exIndex, newCardioId)
                     },
+                    cardioTimerRunning = state.isCardioTimerRunning && state.activeCardioExerciseIndex == exIndex,
+                    cardioTimerRemainingSec = if (state.activeCardioExerciseIndex == exIndex) state.activeCardioRemainingSec else null,
+                    onToggleCardioTimer = { targetMins ->
+                        viewModel.toggleCardioBlockTimer(exIndex, targetMins)
+                    },
+                    onAddCardioMinute = { targetMins ->
+                        viewModel.addMinuteToCardioBlockTimer(exIndex, targetMins)
+                    },
+                    onChangeCardioTargetMinutes = { newMins ->
+                        viewModel.resetCardioBlockTargetMinutes(exIndex, newMins)
+                    },
                     onStartPlankTabata = { workSec, restSec ->
                         viewModel.startPlankTabataForExercise(exIndex, workSec, restSec)
                     }
@@ -794,6 +822,11 @@ private fun LyftaExerciseCard(
     onAddSet: () -> Unit,
     onCompleteCardio: (Int) -> Unit,
     onSelectFinalCardioMachine: (Long) -> Unit,
+    cardioTimerRunning: Boolean = false,
+    cardioTimerRemainingSec: Int? = null,
+    onToggleCardioTimer: (Int) -> Unit = {},
+    onAddCardioMinute: (Int) -> Unit = {},
+    onChangeCardioTargetMinutes: (Int) -> Unit = {},
     onStartPlankTabata: (Int, Int) -> Unit
 ) {
     val hasSuperset = item.supersetGroup.isNotBlank()
@@ -993,6 +1026,11 @@ private fun LyftaExerciseCard(
                         targetMinutes = item.cardioMinutes.takeIf { it > 0 } ?: (if (isWarmup) 5 else 15),
                         isCompleted = isAllDone,
                         isFinalCardio = !isWarmup,
+                        isTimerRunning = cardioTimerRunning,
+                        externalRemainingSec = cardioTimerRemainingSec,
+                        onToggleTimer = onToggleCardioTimer,
+                        onAddMinute = onAddCardioMinute,
+                        onChangeTargetMinutes = onChangeCardioTargetMinutes,
                         onSelectCardioMachine = onSelectFinalCardioMachine,
                         onComplete = onCompleteCardio
                     )
@@ -1424,6 +1462,11 @@ private fun LyftaCardioWarmupBody(
     targetMinutes: Int,
     isCompleted: Boolean,
     isFinalCardio: Boolean,
+    isTimerRunning: Boolean,
+    externalRemainingSec: Int?,
+    onToggleTimer: (Int) -> Unit,
+    onAddMinute: (Int) -> Unit,
+    onChangeTargetMinutes: (Int) -> Unit,
     onSelectCardioMachine: (Long) -> Unit,
     onComplete: (Int) -> Unit
 ) {
@@ -1442,20 +1485,8 @@ private fun LyftaCardioWarmupBody(
     }
 
     val effectiveTargetMinutes = if (isTreadmill && isFinalCardio) treadmillMinutes else targetMinutes
-    var secondsLeft by rememberSaveable(effectiveTargetMinutes, isFinalCardio, isTreadmill) {
-        mutableIntStateOf(effectiveTargetMinutes * 60)
-    }
-    var running by rememberSaveable(isFinalCardio) { mutableStateOf(false) }
-
-    LaunchedEffect(running) {
-        if (running) {
-            while (secondsLeft > 0 && running) {
-                delay(1000L)
-                secondsLeft--
-            }
-            if (secondsLeft <= 0) running = false
-        }
-    }
+    val secondsLeft = externalRemainingSec?.takeIf { it > 0 || isTimerRunning } ?: (effectiveTargetMinutes * 60)
+    val running = isTimerRunning
 
     val mins = secondsLeft / 60
     val secs = secondsLeft % 60
@@ -1526,7 +1557,7 @@ private fun LyftaCardioWarmupBody(
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier.clickable {
                                         treadmillMinutes = presetMin
-                                        secondsLeft = presetMin * 60
+                                        onChangeTargetMinutes(presetMin)
                                         cardioPrefs.edit().putInt("treadmill_minutes", presetMin).apply()
                                     }
                                 ) {
@@ -1714,7 +1745,7 @@ private fun LyftaCardioWarmupBody(
                     Surface(
                         color = LyftaColors.InputDark,
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.clickable { secondsLeft += 60 }
+                        modifier = Modifier.clickable { onAddMinute(effectiveTargetMinutes) }
                     ) {
                         Text(
                             text = "+1m",
@@ -1729,7 +1760,7 @@ private fun LyftaCardioWarmupBody(
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
-                    onClick = { running = !running },
+                    onClick = { onToggleTimer(effectiveTargetMinutes) },
                     border = BorderStroke(1.dp, LyftaColors.BorderBright),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -1751,7 +1782,6 @@ private fun LyftaCardioWarmupBody(
 
                 Button(
                     onClick = {
-                        running = false
                         onComplete(effectiveTargetMinutes)
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1770,6 +1800,16 @@ private fun LyftaCardioWarmupBody(
                     )
                 }
             }
+        }
+
+        if (running) {
+            Text(
+                text = "📺 Puedes abrir Netflix o bloquear pantalla: el reloj sigue por hora real, se ve en tu reloj y se marca ✓ solo al terminar.",
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 11.sp,
+                color = LyftaColors.Green,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
         }
     }
 }

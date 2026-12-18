@@ -13,8 +13,9 @@ Aplicación nativa de entrenamiento inteligente para **Android** (`mobile`) y **
 
 ## Características principales
 
-- **App Móvil Android (`mobile` — v1.3.1):**
+- **App Móvil Android (`mobile` — v1.3.2):**
   - Navegación en 4 pestañas: **Entrenar**, **Historial y Récords (PR)**, **137 Ejercicios (GIF 3D + YouTube)** y **Perfil** (100 % local y limpia, sin botón de Hub Web externo).
+  - **Temporizador de cardio a prueba de Netflix y segundo plano (`v1.3.2`):** gestionado desde `ViewModel` mediante hora real (`System.currentTimeMillis()`), persistido en disco y protegido con `PARTIAL_WAKE_LOCK`. Puedes cambiar a Netflix/YouTube o bloquear pantalla sin que se congele el reloj: sigue visible en tu reloj Wear OS, envía notificación prioritaria + sonido/voz al acabar y marca el bloque **`✓`** automáticamente.
   - **Volumen real `×2` también en ejercicios unilaterales (`v1.3.1`):** contabiliza automáticamente ambos lados (`KG/LADO`, ×2 vol.) en Remo Serrucho (`#19`), Curl Concentrado (`#75`) y Patada de Tríceps (`#85`); guía actualizada a **Hip Thrust (Mancuerna / Máquina)** y nota por pierna en Gemelos.
   - **Cronómetro blindado contra salidas accidentales (`v1.3.0`):** persiste la hora de inicio, día activo y series marcadas; el botón Atrás minimiza sin perder progreso ni reiniciar el reloj.
   - **Tábata automático para Planchas + Superserie/Triserie de Core (`v1.3.0`):** se activa solo en móvil y reloj Wear OS al llegar a **Plancha RKC** o **Plancha Lateral** (con 10s para cambio de lado), marca cada ronda `✓` automáticamente y soporta **Superserie `S1→S2`** en Día 3 (Dead Bug + Plancha Lateral) y **Triserie `S1→S2→S3`** en Día 4 (Dead Bug + Plancha RKC + Plancha Lateral).
