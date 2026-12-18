@@ -606,12 +606,12 @@ fun LyftaProfileAndToolsScreen(
             contract = PermissionController.createRequestPermissionResultContract()
         ) { granted ->
             viewModel.refreshHealthConnectStatus()
-            if (granted.containsAll(HealthConnectSyncManager.REQUIRED_PERMISSIONS)) {
-                viewModel.syncAllHistoryToHealthConnect { _, msg ->
+            if (granted.containsAll(HealthConnectSyncManager.CORE_REQUIRED_PERMISSIONS)) {
+                viewModel.syncAllHistoryToHealthConnect(forceCleanRewrite = true) { _, msg ->
                     Toast.makeText(profileContext, msg, Toast.LENGTH_LONG).show()
                 }
             } else {
-                Toast.makeText(profileContext, "Concede los permisos en Health Connect para sincronizar con Samsung Health", Toast.LENGTH_LONG).show()
+                Toast.makeText(profileContext, "Concede al menos el permiso de Ejercicio en Health Connect", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -655,7 +655,7 @@ fun LyftaProfileAndToolsScreen(
                                 text = state.healthConnectStatusText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (state.healthConnectGranted) LyftaColors.Green else LyftaColors.TextMuted,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -676,30 +676,101 @@ fun LyftaProfileAndToolsScreen(
                     }
                 }
 
+                if (state.healthConnectLastDetail.isNotBlank()) {
+                    Text(
+                        text = state.healthConnectLastDetail,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        color = if (state.healthConnectLastDetail.startsWith("⚠️")) LyftaColors.Red else LyftaColors.TextSecondary
+                    )
+                }
+
                 if (state.healthConnectGranted) {
+                    if (!state.healthConnectAllPermissionsGranted) {
+                        Button(
+                            onClick = {
+                                hcPermissionLauncher.launch(HealthConnectSyncManager.REQUIRED_PERMISSIONS)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Blue),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "🔓 Actualizar permisos HC (lectura + kcal activas)",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Evitar duplicados con el reloj",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = LyftaColors.TextPrimary
+                            )
+                            Text(
+                                text = "Omite subir sesiones si tu Galaxy Watch ya grabó un entreno a esa hora",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 11.sp,
+                                color = LyftaColors.TextMuted
+                            )
+                        }
+                        Switch(
+                            checked = state.healthConnectAvoidWatchDuplicates,
+                            onCheckedChange = { viewModel.setHealthConnectAvoidWatchDuplicates(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = LyftaColors.Green
+                            )
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
-                                viewModel.syncAllHistoryToHealthConnect { _, msg ->
+                                viewModel.syncAllHistoryToHealthConnect(forceCleanRewrite = false) { _, msg ->
                                     Toast.makeText(profileContext, msg, Toast.LENGTH_LONG).show()
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = LyftaColors.Red),
                             shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.weight(1.2f)
+                            modifier = Modifier.weight(1.1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Text("❤️ Sincronizar sesiones", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("❤️ Sincronizar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.syncAllHistoryToHealthConnect(forceCleanRewrite = true) { _, msg ->
+                                    Toast.makeText(profileContext, msg, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            border = BorderStroke(1.dp, LyftaColors.Blue.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.weight(1.1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text("🔄 Reenviar todo", color = LyftaColors.Blue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                         OutlinedButton(
                             onClick = { HealthConnectSyncManager.openHealthConnectSettings(profileContext) },
                             border = BorderStroke(1.dp, LyftaColors.BorderBright),
                             shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(0.8f),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
                         ) {
-                            Text("Ajustes HC", color = LyftaColors.TextPrimary, fontSize = 12.sp)
+                            Text("Ajustes", color = LyftaColors.TextPrimary, fontSize = 12.sp)
                         }
                     }
                 } else {

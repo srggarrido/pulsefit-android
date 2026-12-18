@@ -105,12 +105,16 @@ class HealthConnectSyncWorker(
                 context = applicationContext,
                 forceAll = false
             )
-            Result.success(
-                workDataOf(
-                    "synced_count" to count,
-                    "status" to msg
+            if (count == 0 && msg.startsWith("⚠️") && runAttemptCount < 3) {
+                Result.retry()
+            } else {
+                Result.success(
+                    workDataOf(
+                        "synced_count" to count,
+                        "status" to msg
+                    )
                 )
-            )
+            }
         }.getOrElse {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }

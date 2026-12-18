@@ -13,8 +13,9 @@ Aplicación nativa de entrenamiento inteligente para **Android** (`mobile`) y **
 
 ## Características principales
 
-- **App Móvil Android (`mobile` — v1.3.2):**
+- **App Móvil Android (`mobile` — v1.3.3):**
   - Navegación en 4 pestañas: **Entrenar**, **Historial y Récords (PR)**, **137 Ejercicios (GIF 3D + YouTube)** y **Perfil** (100 % local y limpia, sin botón de Hub Web externo).
+  - **Samsung Health / Health Connect blindado + anti-duplicados (`v1.3.3`):** usa `Metadata` oficial (`Device` + `RECORDING_METHOD_ACTIVELY_RECORDED`), añade **`ActiveCaloriesBurnedRecord`**, separa la escritura de cada tipo de registro para que ningún error secundario bloquee la sesión, verifica en tiempo real cuántas sesiones hay en Health Connect (`READ_EXERCISE`), incluye botón **`🔄 Reenviar todo`** con IDs limpios y un interruptor **«Evitar duplicados con el reloj»** frente a la detección automática de Galaxy Watch.
   - **Temporizador de cardio a prueba de Netflix y segundo plano (`v1.3.2`):** gestionado desde `ViewModel` mediante hora real (`System.currentTimeMillis()`), persistido en disco y protegido con `PARTIAL_WAKE_LOCK`. Puedes cambiar a Netflix/YouTube o bloquear pantalla sin que se congele el reloj: sigue visible en tu reloj Wear OS, envía notificación prioritaria + sonido/voz al acabar y marca el bloque **`✓`** automáticamente.
   - **Volumen real `×2` también en ejercicios unilaterales (`v1.3.1`):** contabiliza automáticamente ambos lados (`KG/LADO`, ×2 vol.) en Remo Serrucho (`#19`), Curl Concentrado (`#75`) y Patada de Tríceps (`#85`); guía actualizada a **Hip Thrust (Mancuerna / Máquina)** y nota por pierna en Gemelos.
   - **Cronómetro blindado contra salidas accidentales (`v1.3.0`):** persiste la hora de inicio, día activo y series marcadas; el botón Atrás minimiza sin perder progreso ni reiniciar el reloj.

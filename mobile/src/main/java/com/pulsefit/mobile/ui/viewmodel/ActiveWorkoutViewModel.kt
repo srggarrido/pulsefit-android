@@ -290,6 +290,9 @@ data class ActiveWorkoutUiState(
     val driveAutoBackupLastFormatted: String = "Pendiente",
     val healthConnectAvailable: Boolean = false,
     val healthConnectGranted: Boolean = false,
+    val healthConnectAllPermissionsGranted: Boolean = false,
+    val healthConnectAvoidWatchDuplicates: Boolean = false,
+    val healthConnectLastDetail: String = "",
     val healthConnectStatusText: String = "Comprobando Samsung Health...",
     // Temporizador persistente de cardio (resiste Netflix, cambio de app y pantalla bloqueada)
     val activeCardioExerciseIndex: Int? = null,
@@ -1524,6 +1527,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     backupStatusMessage = driveBackupState.lastStatusMessage.takeIf { it.isNotBlank() },
                     healthConnectAvailable = hcStatus.isAvailable,
                     healthConnectGranted = hcStatus.hasPermissions,
+                    healthConnectAllPermissionsGranted = hcStatus.hasAllRecommendedPermissions,
+                    healthConnectAvoidWatchDuplicates = hcStatus.avoidWatchDuplicates,
+                    healthConnectLastDetail = hcStatus.lastSyncDetail,
                     healthConnectStatusText = hcStatus.statusText
                 )
             }
@@ -1534,6 +1540,17 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
             syncWithWebHub(silent = true)
             if (hcStatus.hasPermissions) {
                 HealthConnectSyncManager.syncPendingWorkoutsFromDatabase(getApplication(), forceAll = false)
+                val postSyncHc = HealthConnectSyncManager.getStatus(getApplication())
+                _uiState.update {
+                    it.copy(
+                        healthConnectAvailable = postSyncHc.isAvailable,
+                        healthConnectGranted = postSyncHc.hasPermissions,
+                        healthConnectAllPermissionsGranted = postSyncHc.hasAllRecommendedPermissions,
+                        healthConnectAvoidWatchDuplicates = postSyncHc.avoidWatchDuplicates,
+                        healthConnectLastDetail = postSyncHc.lastSyncDetail,
+                        healthConnectStatusText = postSyncHc.statusText
+                    )
+                }
             }
         } catch (e: Throwable) {
             android.util.Log.e("PulseFit", "Startup seeding error caught safely", e)
@@ -3234,8 +3251,11 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     backupStatusMessage = backupMsg,
                     healthConnectAvailable = refreshedHc.isAvailable,
                     healthConnectGranted = refreshedHc.hasPermissions,
+                    healthConnectAllPermissionsGranted = refreshedHc.hasAllRecommendedPermissions,
+                    healthConnectAvoidWatchDuplicates = refreshedHc.avoidWatchDuplicates,
+                    healthConnectLastDetail = refreshedHc.lastSyncDetail,
                     healthConnectStatusText = refreshedHc.statusText,
-                    lastActionFeedback = if (hcOk) "$adaptationMsg • $hcMsg" else it.lastActionFeedback
+                    lastActionFeedback = if (hcOk) "$adaptationMsg • $hcMsg" else "$adaptationMsg • $hcMsg"
                 )
             }
         }
@@ -6450,9 +6470,26 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                 it.copy(
                     healthConnectAvailable = status.isAvailable,
                     healthConnectGranted = status.hasPermissions,
+                    healthConnectAllPermissionsGranted = status.hasAllRecommendedPermissions,
+                    healthConnectAvoidWatchDuplicates = status.avoidWatchDuplicates,
+                    healthConnectLastDetail = status.lastSyncDetail,
                     healthConnectStatusText = status.statusText
                 )
             }
+        }
+    }
+
+    fun setHealthConnectAvoidWatchDuplicates(enabled: Boolean) {
+        HealthConnectSyncManager.setAvoidWatchDuplicatesEnabled(getApplication(), enabled)
+        _uiState.update {
+            it.copy(
+                healthConnectAvoidWatchDuplicates = enabled,
+                lastActionFeedback = if (enabled) {
+                    "🛡️ Anti-duplicados activado: se omitirán sesiones ya grabadas por el reloj"
+                } else {
+                    "❤️ Anti-duplicados desactivado: PulseFit enviará todas las sesiones a Health Connect"
+                }
+            )
         }
     }
 
@@ -6487,11 +6524,15 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun syncAllHistoryToHealthConnect(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+    fun syncAllHistoryToHealthConnect(
+        forceCleanRewrite: Boolean = false,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             val (syncedCount, finalMsg) = HealthConnectSyncManager.syncPendingWorkoutsFromDatabase(
                 context = getApplication(),
-                forceAll = true
+                forceAll = true,
+                forceCleanRewrite = forceCleanRewrite
             )
             val refreshed = HealthConnectSyncManager.getStatus(getApplication())
             withContext(Dispatchers.Main) {
@@ -6499,6 +6540,9 @@ class ActiveWorkoutViewModel(application: Application) : AndroidViewModel(applic
                     it.copy(
                         healthConnectAvailable = refreshed.isAvailable,
                         healthConnectGranted = refreshed.hasPermissions,
+                        healthConnectAllPermissionsGranted = refreshed.hasAllRecommendedPermissions,
+                        healthConnectAvoidWatchDuplicates = refreshed.avoidWatchDuplicates,
+                        healthConnectLastDetail = refreshed.lastSyncDetail,
                         healthConnectStatusText = refreshed.statusText,
                         lastActionFeedback = finalMsg
                     )
